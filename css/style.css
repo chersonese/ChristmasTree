@@ -1,0 +1,169 @@
+:root {
+  color-scheme: dark;
+  --bg: #030a17;
+}
+
+* { box-sizing: border-box; }
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+  touch-action: none;
+}
+
+.vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.2), transparent 20%, transparent 74%, rgba(0, 0, 0, 0.4)),
+    radial-gradient(ellipse at 46% 46%, transparent 50%, rgba(0, 0, 0, 0.32) 100%);
+}
+
+/* 左侧代码层：半透明压在画面上 */
+.code-panel {
+  position: fixed;
+  z-index: 3;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: clamp(300px, 36vw, 560px);
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(
+    to right,
+    rgba(2, 8, 17, 0.36) 0%,
+    rgba(2, 8, 17, 0.26) 62%,
+    rgba(2, 8, 17, 0.08) 88%,
+    rgba(2, 8, 17, 0) 100%
+  );
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  animation: panelIn 0.9s ease both;
+}
+
+.code-head {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  color: #6f8aa6;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  border-bottom: 1px solid rgba(126, 166, 205, 0.14);
+}
+
+.code-dots {
+  display: inline-flex;
+  gap: 5px;
+  margin-right: 8px;
+}
+
+.code-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3b5f7e;
+}
+
+.code-dots i:nth-child(2) { background: #33516d; }
+.code-dots i:nth-child(3) { background: #2c465f; }
+
+.code-tab {
+  padding: 5px 10px;
+  border-radius: 4px 4px 0 0;
+  color: #5d7a96;
+}
+
+.code-tab.active {
+  color: #b9d3ec;
+  background: rgba(126, 166, 205, 0.12);
+}
+
+.code-body {
+  height: calc(100% - 30px);
+  padding: 12px 14px 40px;
+  overflow: hidden;
+  color: #93aecb;
+  font-size: clamp(9px, 0.74vw, 12px);
+  line-height: 1.52;
+  mask-image: linear-gradient(to bottom, #000 74%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 74%, transparent);
+}
+
+.code-body pre {
+  margin: 0;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.ln {
+  color: #35526d;
+  user-select: none;
+}
+
+.kw { color: #69a9ff; }
+.fn { color: #8fd4ff; }
+.str { color: #e6bb72; }
+.cm { color: #4f6d89; font-style: italic; }
+.num { color: #c6a6ff; }
+
+/* 底部 Merry Christmas：逐字写出 */
+.merry {
+  position: fixed;
+  z-index: 4;
+  left: 44%;
+  bottom: 17%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-family: "Snell Roundhand", "Apple Chancery", "Segoe Script", "Brush Script MT", cursive;
+  font-size: clamp(30px, 3.8vw, 60px);
+  font-style: italic;
+  letter-spacing: 0.01em;
+  color: #f2f8ff;
+  text-shadow: 0 0 6px rgba(235, 245, 255, 0.85), 0 0 26px rgba(150, 200, 255, 0.5);
+  pointer-events: none;
+}
+
+.merry span {
+  display: inline-block;
+  opacity: 0;
+  will-change: opacity, transform;
+}
+
+.merry span.gap {
+  width: 0.3em;
+}
+
+@keyframes panelIn {
+  from { opacity: 0; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (max-width: 900px) {
+  .code-panel { width: 40vw; }
+  .code-body { font-size: 8px; }
+  .merry { left: 50%; bottom: 14%; }
+}
+
+@media (max-width: 620px) {
+  .code-panel { display: none; }
+  .merry { left: 50%; font-size: 30px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .code-panel { animation: none; }
+}

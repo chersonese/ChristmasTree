@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#040b16" />
+    <meta name="description" content="用代码生成的粒子圣诞树、极光雪夜与烟花" />
+    <title>Merry Christmas · 粒子圣诞树</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.86em' font-size='86'%3E✦%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <canvas id="scene" role="img" aria-label="深蓝极光雪夜中，一颗光球沿螺旋画出轨迹，粒子从圆盘收拢成一棵发光的粒子圣诞树，随后星星亮起、烟花绽放。"></canvas>
+
+    <div class="code-panel" aria-hidden="true">
+      <div class="code-head">
+        <span class="code-dots"><i></i><i></i><i></i></span>
+        <span class="code-tab active">christmas.js</span>
+        <span class="code-tab">index.html</span>
+      </div>
+      <div class="code-body"><pre id="codeLines"></pre></div>
+    </div>
+
+    <div class="merry" id="merry" aria-hidden="true"></div>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <script src="js/scene.js"></script>
+  </body>
+</html>
