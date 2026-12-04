@@ -60,7 +60,7 @@ canvas {
   align-items: center;
   gap: 6px;
   padding: 0 12px;
-  color: #6f8aa6;
+  color: #314052;
   font-size: 11px;
   letter-spacing: 0.02em;
   border-bottom: 1px solid rgba(126, 166, 205, 0.14);
@@ -76,20 +76,20 @@ canvas {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #3b5f7e;
+  background: #1a2a39;
 }
 
-.code-dots i:nth-child(2) { background: #33516d; }
-.code-dots i:nth-child(3) { background: #2c465f; }
+.code-dots i:nth-child(2) { background: #172533; }
+.code-dots i:nth-child(3) { background: #14212c; }
 
 .code-tab {
   padding: 5px 10px;
   border-radius: 4px 4px 0 0;
-  color: #5d7a96;
+  color: #2b3948;
 }
 
 .code-tab.active {
-  color: #b9d3ec;
+  color: #52677b;
   background: rgba(126, 166, 205, 0.12);
 }
 
@@ -97,7 +97,7 @@ canvas {
   height: calc(100% - 30px);
   padding: 12px 14px 40px;
   overflow: hidden;
-  color: #93aecb;
+  color: #3f4f62;
   font-size: clamp(9px, 0.74vw, 12px);
   line-height: 1.52;
   mask-image: linear-gradient(to bottom, #000 74%, transparent);
@@ -108,18 +108,19 @@ canvas {
   margin: 0;
   white-space: pre;
   tab-size: 2;
+  will-change: transform;
 }
 
 .ln {
-  color: #35526d;
+  color: #162331;
   user-select: none;
 }
 
-.kw { color: #69a9ff; }
-.fn { color: #8fd4ff; }
-.str { color: #e6bb72; }
-.cm { color: #4f6d89; font-style: italic; }
-.num { color: #c6a6ff; }
+.kw { color: #3d5875; }
+.fn { color: #4c697f; }
+.str { color: #6d5b44; }
+.cm { color: #253444; font-style: italic; }
+.num { color: #5b536e; }
 
 /* 底部 Merry Christmas：逐字写出 */
 .merry {

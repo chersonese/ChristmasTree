@@ -884,6 +884,7 @@
 
   function draw(time) {
     if (!m) return;
+    updateCodeScroll(time);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     lctx.clearRect(0, 0, m.w, m.h);
@@ -991,12 +992,24 @@
     return out || '&nbsp;';
   }
 
+  let codeReel = null;
+
   function initCodePanel() {
     const pre = document.getElementById('codeLines');
     if (!pre) return;
-    pre.innerHTML = CODE_LINES.map((line, i) =>
+    // 渲染两份相同内容，滚动一份高度后归零即可无缝循环
+    const copy = CODE_LINES.map((line, i) =>
       `<span class="ln">${String(i + 1).padStart(2, '0')}</span>  ${highlight(line)}`
-    ).join('\n');
+    ).join('\n') + '\n';
+    pre.innerHTML = copy + copy;
+    codeReel = { el: pre, span: 0 };
+    requestAnimationFrame(() => { codeReel.span = pre.scrollHeight / 2; });
+  }
+
+  function updateCodeScroll(time) {
+    if (!codeReel || !codeReel.span) return;
+    const y = reduced ? 0 : (time * 18) % codeReel.span;
+    codeReel.el.style.transform = `translate3d(0, ${(-y).toFixed(2)}px, 0)`;
   }
 
   let merryLetters = [];
