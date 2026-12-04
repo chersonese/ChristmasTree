@@ -32,6 +32,7 @@
 
   // ── 固定机位：略俯视 + 偏转，让树有立体感 ──
   const VIEW = { yaw: 0.42, pitch: 0.17, focal: 3.2, R: 0.46, centerY: 0.5 };
+  const TREE_COLORS = ['#5EEAD4', '#67E8F9', '#A78BFA', '#C4B5FD', '#F0ABFC', '#E0F2FE', '#FFFFFF'];
   const TIERS = 12;
   const DISC_R = 0.92;
 
@@ -42,8 +43,7 @@
   let m = null;
   let glow = null;
   let P = null;
-  let coldIdx = null;
-  let warmIdx = null;
+  let colorIdx = null;
   let skyStars = [];
   let snow = [];
   let forest = [];
@@ -88,7 +88,7 @@
     return {
       w,
       h,
-      cx: w * (wide ? 0.44 : 0.5),
+      cx: w * (wide ? 0.5 : 0.54),
       baseY: h * 0.865,
       unit: Math.min(h * 0.8, w * 0.92),
       horizon: h * 0.56,
@@ -149,7 +149,7 @@
       dY: new Float32Array(n),
       delay: new Float32Array(n),
       flare: new Uint8Array(n),
-      warm: new Uint8Array(n),
+      ci: new Uint8Array(n),
     };
 
     for (let i = 0; i < n; i += 1) {
@@ -173,7 +173,9 @@
       P.ph[i] = rand() * TAU;
       P.sp[i] = 0.5 + rand() * 1.5;
       P.flare[i] = rand() < 0.03 ? 1 : 0;
-      P.warm[i] = rand() < 0.07 + 0.3 * smoothstep(0.38, 0.95, u) ? 1 : 0;
+      // 沿树高由青绿过渡到冰蓝、紫、粉；白色作为高光点缀
+      const cv = rand();
+      P.ci[i] = cv > 0.86 ? 6 : clamp(Math.floor(u * 6 + (cv - 0.5) * 1.4), 0, 5);
 
       // 圆盘态：三条旋臂 + 均匀散布
       const dn = Math.pow(rand(), 0.5);
@@ -188,11 +190,9 @@
       P.delay[i] = u * 0.7 + rand() * 0.15;
     }
 
-    const cold = [];
-    const warm = [];
-    for (let i = 0; i < n; i += 1) (P.warm[i] ? warm : cold).push(i);
-    coldIdx = Int32Array.from(cold);
-    warmIdx = Int32Array.from(warm);
+    const groups = Array.from({ length: TREE_COLORS.length }, () => []);
+    for (let i = 0; i < n; i += 1) groups[P.ci[i]].push(i);
+    colorIdx = groups.map((g) => Int32Array.from(g));
 
     // 螺旋光带：两条细白线
     strands = [
@@ -218,8 +218,10 @@
     // 沿螺旋轨迹洒出的火花
     sparkles = [];
     for (let i = 0; i < 900; i += 1) {
+      const st = Math.pow(rand(), 0.9);
       sparkles.push({
-        t: Math.pow(rand(), 0.9),
+        t: st,
+        ci: clamp(Math.floor(st * TREE_COLORS.length), 0, TREE_COLORS.length - 1),
         ox: (rand() - 0.5) * 0.11,
         oy: (rand() - 0.5) * 0.09,
         oz: (rand() - 0.5) * 0.11,
@@ -559,8 +561,7 @@
       }
     }
 
-    pass(coldIdx, '#eef5ff');
-    pass(warmIdx, '#ffdf9e');
+    for (let c = 0; c < TREE_COLORS.length; c += 1) pass(colorIdx[c], TREE_COLORS[c]);
   }
 
   // ── 螺旋光带 + 金色小球 ──
@@ -674,7 +675,7 @@
       const p = project(q.x + s.ox + s.vx * age, q.u + s.oy + s.vy * age, q.z + s.oz);
       const tw = 0.6 + 0.4 * Math.sin(time * 9 + s.phase);
       l.globalAlpha = s.alpha * (1 - k) * fade * tw;
-      l.fillStyle = '#eef6ff';
+      l.fillStyle = TREE_COLORS[s.ci];
       const size = s.size * (m.unit / 620);
       l.fillRect(p.sx, p.sy, size, size);
     }
