@@ -18,8 +18,7 @@
     traceStart: 1.0,
     traceEnd: 3.6,
     discStart: 2.9,
-    discFull: 4.1,
-    condStart: 4.2,
+    condStart: 3.12,
     garlandStart: 5.8,
     garlandEnd: 7.6,
     starAt: 7.9,
@@ -27,14 +26,13 @@
     textStep: 0.13,
     fireworkStart: 8.9,
   };
-  const COND_DUR = 0.7;
+  const COND_DUR = 1.15;
   const TRACE_FADE = 4.9;
 
   // ── 固定机位：略俯视 + 偏转，让树有立体感 ──
   const VIEW = { yaw: 0.42, pitch: 0.17, focal: 3.2, R: 0.46, centerY: 0.5 };
   const TREE_COLORS = ['#5EEAD4', '#67E8F9', '#A78BFA', '#C4B5FD', '#F0ABFC', '#E0F2FE', '#FFFFFF'];
   const TIERS = 12;
-  const DISC_R = 0.92;
 
   const state = { time: 0, fireworkIndex: 0 };
   const fireworks = [];
@@ -183,17 +181,11 @@
       const cv = rand();
       P.ci[i] = cv > 0.86 ? 6 : clamp(Math.floor(u * 6 + (cv - 0.5) * 1.4), 0, 5);
 
-      // 圆盘态：三条旋臂 + 均匀散布
-      const dn = Math.pow(rand(), 0.5);
-      P.dR[i] = DISC_R * (0.05 + 0.95 * dn);
-      if (rand() < 0.68) {
-        const arm = Math.floor(rand() * 3);
-        P.dTh[i] = (arm * TAU) / 3 + dn * 2.5 + (rand() - 0.5) * 0.46;
-      } else {
-        P.dTh[i] = rand() * TAU;
-      }
-      P.dY[i] = 0.02 + rand() * 0.12 + dn * 0.03;
-      P.delay[i] = u * 0.7 + rand() * 0.15;
+      // 收拢前仍是同一朝向的锥，只略宽、略矮，避免铺成贴着水面的实心圆盘。
+      P.dR[i] = P.tr[i] * (1.14 + rand() * 0.28) + 0.008;
+      P.dY[i] = P.u[i] * (0.74 + rand() * 0.12);
+      P.dTh[i] = (rand() - 0.5) * 0.22;
+      P.delay[i] = P.u[i] * 0.28 + rand() * 0.1;
     }
 
     const groups = Array.from({ length: TREE_COLORS.length }, () => []);
@@ -270,6 +262,8 @@
       r: 0.7 + rand() * 2.4,
       speed: 0.014 + rand() * 0.04,
       drift: rand() * TAU,
+      sway: 0.004 + rand() * 0.012,
+      windFactor: 0.5 + rand() * 1.0,
       alpha: 0.16 + rand() * 0.6,
       soft: rand() > 0.6,
     }));
@@ -447,9 +441,13 @@
   function drawSnow(time) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    // 缓慢变化的阵风：整体横向推移 + 每片雪花的摆动差异，营造微风感
+    const gust = Math.sin(time * 0.23 + 0.6) * 0.6 + Math.sin(time * 0.07 + 1.8) * 0.4;
     for (const f of snow) {
       const y = (f.y + time * f.speed) % 1;
-      const x = (f.x + Math.sin(time * 0.3 + f.drift) * 0.008 + 1) % 1;
+      const push = time * 0.004 + gust * 0.02 * f.windFactor;
+      const sway = Math.sin(time * (0.28 + f.windFactor * 0.12) + f.drift) * f.sway;
+      const x = (f.x + push + sway + 10) % 1;
       const px = x * m.w;
       const py = y * m.h;
       if (f.soft && glow) {
@@ -498,8 +496,8 @@
     const baseY = m.treeBaseY;
     const cY = VIEW.centerY;
     const rot = time * 0.045;
-    const discT = reduced ? 1 : clamp((time - T.discStart) / (T.discFull - T.discStart), 0, 1);
-    if (discT <= 0) return;
+    if (!reduced && time < T.discStart) return;
+    const intro = reduced ? 1 : smoothstep(T.discStart, T.discStart + 0.65, time);
     const bright = reduced ? 1 : 0.4 + 0.6 * smoothstep(4.6, 6.8, time);
     const sizeScale = unit / 620;
     const condT = reduced ? 1e9 : time - T.condStart;
@@ -516,7 +514,9 @@
           const kk = (condT - P.delay[i]) / COND_DUR;
           mi = kk <= 0 ? 0 : kk >= 1 ? 1 : kk * kk * (3 - 2 * kk);
         }
-        const ap = mi >= 1 ? 1 : clamp((discT * 1.38 - (P.dR[i] / DISC_R) * 0.75) / 0.3, 0, 1);
+        if (mi <= 0) continue;
+        // 粒子开始移动时才显形，避免在水面堆成一块等待中的亮斑
+        const ap = mi >= 1 ? 1 : intro * clamp(mi / 0.16, 0, 1);
         if (ap <= 0) continue;
 
         const thTree = P.th[i] + rot;
@@ -528,13 +528,12 @@
           rad = P.tr[i];
           y = P.u[i];
         } else {
-          const dth = P.dTh[i] + rot * 2.4;
-          let d = thTree - dth;
-          d -= Math.round(d / TAU) * TAU;
-          const mR = 1 - Math.pow(1 - mi, 2.2);
-          ang = dth + d * mR + (1 - mR) * 0.95;
+          // 先向上升，再向锥面收紧；只带一点点共同扭转，中途仍是锥而不是散沙
+          const mH = 1 - Math.pow(1 - mi, 1.5);
+          const mR = mi * mi * (3 - 2 * mi);
+          ang = thTree + P.dTh[i] * (1 - mR);
           rad = P.dR[i] + (P.tr[i] - P.dR[i]) * mR;
-          y = P.dY[i] + (P.u[i] - P.dY[i]) * mi;
+          y = P.dY[i] + (P.u[i] - P.dY[i]) * mH;
         }
 
         const x = Math.cos(ang) * rad;
@@ -550,9 +549,10 @@
         const depth = clamp((z2 + 0.6) / 1.2, 0, 1);
 
         const tw = 0.56 + 0.44 * Math.sin(time * P.sp[i] + P.ph[i]);
-        const a = P.al[i] * tw * (mi < 1 ? 2.5 + (bright - 2.5) * mi : bright) * (0.48 + 0.52 * depth) * ap;
+        const lum = mi >= 1 ? bright : bright * (0.92 + 0.08 * mi) + 0.32 * (1 - mi);
+        const a = P.al[i] * tw * lum * (0.48 + 0.52 * depth) * ap;
         if (a < 0.02) continue;
-        const size = P.sz[i] * sizeScale * (0.82 + 0.4 * depth) * (mi < 1 ? 1.3 : 1);
+        const size = P.sz[i] * sizeScale * (0.82 + 0.4 * depth) * (mi < 1 ? 1.04 : 1);
         l.globalAlpha = a;
         if (size < 1.25) {
           l.fillRect(sx, sy, size, size);
@@ -698,22 +698,27 @@
     const oy = center.sy + (hp.sy - center.sy) * blend;
     const orbAlpha = orbIn * (1 - smoothstep(T.traceEnd, T.traceEnd + 0.55, time));
     if (orbAlpha > 0.01 && glow) {
-      const s = m.treeUnit * 0.56 * (0.92 + 0.08 * Math.sin(time * 5));
-      l.globalAlpha = orbAlpha * 0.75;
+      // 停在地平线上时把光晕收一档，沿螺旋走时恢复，好让树顶星仍是全片最亮的一下
+      const rest = 1 - blend;
+      const pulse = 0.92 + 0.08 * Math.sin(time * 5);
+      const s = m.treeUnit * (0.56 - 0.2 * rest) * pulse;
+      l.globalAlpha = orbAlpha * (0.75 - 0.34 * rest);
       l.drawImage(glow, ox - s / 2, oy - s / 2, s, s);
-      const core = m.treeUnit * 0.17;
-      l.globalAlpha = orbAlpha;
+      const core = m.treeUnit * (0.17 - 0.045 * rest);
+      l.globalAlpha = orbAlpha * (1 - 0.22 * rest);
       l.drawImage(glow, ox - core / 2, oy - core / 2, core, core);
 
-      // 横向镜头光晕
-      const len = m.treeUnit * 0.78;
+      // 横向镜头光晕：地平线停留时更短、更淡
+      const len = m.treeUnit * (0.78 - 0.48 * rest);
+      const streakA = (0.85 - 0.52 * rest).toFixed(3);
       const streak = l.createLinearGradient(ox - len, 0, ox + len, 0);
       streak.addColorStop(0, 'rgba(170, 210, 255, 0)');
-      streak.addColorStop(0.5, 'rgba(220, 238, 255, 0.85)');
+      streak.addColorStop(0.5, `rgba(220, 238, 255, ${streakA})`);
       streak.addColorStop(1, 'rgba(170, 210, 255, 0)');
       l.fillStyle = streak;
-      l.globalAlpha = orbAlpha * 0.7;
-      l.fillRect(ox - len, oy - 1.4, len * 2, 2.8);
+      l.globalAlpha = orbAlpha * (0.7 - 0.46 * rest);
+      const thick = 2.8 - 1.1 * rest;
+      l.fillRect(ox - len, oy - thick / 2, len * 2, thick);
     }
     l.restore();
   }
@@ -1022,10 +1027,12 @@
   }
 
   let merryLetters = [];
+  let merryEl = null;
 
   function initText() {
     const el = document.getElementById('merry');
     if (!el) return;
+    merryEl = el;
     el.innerHTML = Array.from('Merry Christmas').map((ch) =>
       ch === ' ' ? '<span class="gap"> </span>' : `<span>${ch}</span>`
     ).join('');
@@ -1033,13 +1040,16 @@
   }
 
   function updateText(time) {
+    let ink = 0;
     for (let i = 0; i < merryLetters.length; i += 1) {
       const k = reduced ? 1 : clamp((time - (T.textStart + i * T.textStep)) / 0.5, 0, 1);
       const e = k * k * (3 - 2 * k);
+      if (e > ink) ink = e;
       const st = merryLetters[i].style;
-      st.opacity = (0.94 * e).toFixed(3);
+      st.opacity = e.toFixed(3);
       st.transform = `translateY(${((1 - e) * 10).toFixed(1)}px) scale(${(0.9 + 0.1 * e).toFixed(3)})`;
     }
+    if (merryEl) merryEl.style.setProperty('--ink', ink.toFixed(3));
   }
 
   // ── 主循环 ──
