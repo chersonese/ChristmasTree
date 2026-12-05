@@ -281,6 +281,8 @@
     bloomB.height = Math.max(2, Math.floor(h / 8));
     m = computeMetrics(w, h);
     buildWorld();
+    const merry = document.getElementById('merry');
+    if (merry) merry.style.left = `${m.cx}px`;
   }
 
   // ── 背景：夜空 / 星 / 极光 / 森林 / 湖面 ──

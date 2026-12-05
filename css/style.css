@@ -126,7 +126,7 @@ canvas {
 .merry {
   position: fixed;
   z-index: 4;
-  left: 44%;
+  left: 50%;
   bottom: 17%;
   transform: translateX(-50%);
   white-space: nowrap;
@@ -157,12 +157,12 @@ canvas {
 @media (max-width: 900px) {
   .code-panel { width: 40vw; }
   .code-body { font-size: 8px; }
-  .merry { left: 50%; bottom: 14%; }
+  .merry { left: 54%; bottom: 14%; }
 }
 
 @media (max-width: 620px) {
   .code-panel { display: none; }
-  .merry { left: 50%; font-size: 30px; }
+  .merry { left: 54%; font-size: 30px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
