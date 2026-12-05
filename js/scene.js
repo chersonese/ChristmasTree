@@ -147,18 +147,19 @@
     return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
   }
 
-  // OKLab 里走一条节庆釉色：常绿 → 香槟金 → 琥珀 → 石榴红 → 暮玫瑰 → 珠光 → 冰鼠尾草。
-  // 相邻色相靠近，叠色不会脏；亮度收在一条窄带里，转动时是换光，不是忽明忽暗。
+  // OKLab 里走一条能一眼分辨的节庆釉色：常绿 → 香槟金 → 琥珀 → 石榴红 → 暮玫瑰 → 珠光 → 冰鼠尾草。
+  // 色相仍然相邻、平滑，但饱和度高到穿过辉光和雪之后仍能读出来。
   const GLAZE_STOPS = [
-    { t: 0.00, lab: [0.820, -0.098, 0.052] },
-    { t: 0.16, lab: [0.850, -0.070, 0.040] },
-    { t: 0.30, lab: [0.875, 0.008, 0.080] },
-    { t: 0.42, lab: [0.835, 0.045, 0.088] },
-    { t: 0.54, lab: [0.735, 0.120, 0.042] },
-    { t: 0.66, lab: [0.805, 0.070, 0.022] },
-    { t: 0.78, lab: [0.905, 0.008, -0.014] },
-    { t: 0.90, lab: [0.845, -0.058, 0.018] },
-    { t: 1.00, lab: [0.820, -0.098, 0.052] },
+    { t: 0.00, lab: [0.700, -0.130, 0.072] },
+    { t: 0.15, lab: [0.735, -0.112, 0.062] },
+    { t: 0.24, lab: [0.770, -0.012, 0.108] },
+    { t: 0.32, lab: [0.800, 0.020, 0.122] },
+    { t: 0.42, lab: [0.730, 0.086, 0.112] },
+    { t: 0.52, lab: [0.640, 0.158, 0.042] },
+    { t: 0.64, lab: [0.710, 0.118, 0.010] },
+    { t: 0.76, lab: [0.820, 0.036, -0.040] },
+    { t: 0.90, lab: [0.745, -0.092, 0.008] },
+    { t: 1.00, lab: [0.700, -0.130, 0.072] },
   ];
 
   const RIBBON_LAB = rgbToOklab(238, 244, 252);
@@ -178,12 +179,16 @@
 
   function slotLab(phase, slot) {
     const jewel = jewelLab(phase);
-    if (slot >= 6) return [0.972, jewel[1] * 0.34, jewel[2] * 0.34];
+    if (slot >= 6) return [0.94, jewel[1] * 0.72, jewel[2] * 0.72];
     const lift = slot / 5;
-    const climb = mixLab(jewel, jewelLab(phase + 0.06), lift * 0.45);
-    const pale = [0.948, climb[1] * 0.26, climb[2] * 0.26];
+    const climb = mixLab(jewel, jewelLab(phase + 0.05), lift * 0.35);
+    const pale = [
+      Math.min(0.9, climb[0] * 0.42 + 0.52),
+      climb[1] * 0.8,
+      climb[2] * 0.8,
+    ];
     const eased = lift * lift * (3 - 2 * lift);
-    return mixLab(climb, pale, eased * 0.76);
+    return mixLab(climb, pale, eased * 0.36);
   }
 
   function glazePhase(worldAngle, rot) {
@@ -219,9 +224,9 @@
       for (let slot = 0; slot < SLOTS; slot += 1) {
         glazeFrame.body[s * SLOTS + slot] = labCss(slotLab(phase, slot));
       }
-      glazeFrame.ribbon[s] = labCss(mixLab(RIBBON_LAB, jewel, 0.42));
-      glazeFrame.gold[s] = labCss(mixLab(METAL_LAB, jewel, 0.38));
-      glazeFrame.pearl[s] = labCss(mixLab(PEARL_LAB, jewel, 0.2));
+      glazeFrame.ribbon[s] = labCss(mixLab(RIBBON_LAB, jewel, 0.72));
+      glazeFrame.gold[s] = labCss(mixLab(METAL_LAB, jewel, 0.62));
+      glazeFrame.pearl[s] = labCss(mixLab(PEARL_LAB, jewel, 0.5));
     }
     const frontLab = jewelLab(rot / TAU);
     const front = oklabToRgb(frontLab[0], frontLab[1], frontLab[2]);
@@ -252,9 +257,9 @@
       return `rgb(${r},${gc},${b})`;
     };
     const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grd.addColorStop(0, '#ffffff');
-    grd.addColorStop(0.2, mix(0.42));
-    grd.addColorStop(0.55, mix(0.78));
+    grd.addColorStop(0, mix(0.34));
+    grd.addColorStop(0.16, mix(0.78));
+    grd.addColorStop(0.46, mix(0.96));
     grd.addColorStop(1, mix(1));
     g.fillStyle = grd;
     g.fillRect(0, 0, 128, 128);
@@ -636,9 +641,9 @@
       return `rgba(${r},${gch},${b},${a})`;
     };
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    g.addColorStop(0, tone(0.62, 0.42 * strength));
-    g.addColorStop(0.5, tone(0.5, 0.16 * strength));
-    g.addColorStop(1, tone(0.5, 0));
+    g.addColorStop(0, tone(0.82, 0.5 * strength));
+    g.addColorStop(0.5, tone(0.7, 0.2 * strength));
+    g.addColorStop(1, tone(0.7, 0));
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, rx, 0, TAU);
@@ -685,7 +690,7 @@
       const rr = coneR(u) * 0.5;
       const p = project(Math.cos(ang) * rr, u, Math.sin(ang) * rr);
       const s = m.treeUnit * coneR(u) * 3.4 * p.persp;
-      l.globalAlpha = 0.055 * strength * (0.75 + 0.25 * Math.sin(time * 0.9 + i));
+      l.globalAlpha = 0.078 * strength * (0.75 + 0.25 * Math.sin(time * 0.9 + i));
       l.drawImage(glazeFrame.tint || glow, p.sx - s / 2, p.sy - s / 2, s, s);
     }
     l.restore();
