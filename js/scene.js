@@ -83,14 +83,20 @@
     return VIEW.R * Math.pow(1 - h, 0.9) * (1 + 0.035 * Math.sin(h * TAU * TIERS));
   }
 
+  // 树的视觉距离：缩小投影尺度并抬高落点，让树显得更远；烟花仍用原始 unit
+  const TREE_DISTANCE = 0.82;
+
   function computeMetrics(w, h) {
     const wide = w > 900;
+    const unit = Math.min(h * 0.8, w * 0.92);
     return {
       w,
       h,
       cx: w * (wide ? 0.5 : 0.54),
       baseY: h * 0.865,
-      unit: Math.min(h * 0.8, w * 0.92),
+      treeBaseY: h * 0.8,
+      unit,
+      treeUnit: unit * TREE_DISTANCE,
       horizon: h * 0.56,
     };
   }
@@ -107,8 +113,8 @@
     const z2 = cy * sp + z1 * cp;
     const persp = VIEW.focal / (VIEW.focal - z2);
     return {
-      sx: m.cx + x1 * m.unit * persp,
-      sy: m.baseY - (y1 + VIEW.centerY) * m.unit * persp,
+      sx: m.cx + x1 * m.treeUnit * persp,
+      sy: m.treeBaseY - (y1 + VIEW.centerY) * m.treeUnit * persp,
       persp,
       depth: clamp((z2 + 0.6) / 1.2, 0, 1),
     };
@@ -421,8 +427,8 @@
   function drawBaseGlow(time, strength) {
     if (strength <= 0.01) return;
     const p = project(0, 0.02, 0);
-    const rx = m.unit * 0.52;
-    const ry = m.unit * 0.11;
+    const rx = m.treeUnit * 0.52;
+    const ry = m.treeUnit * 0.11;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.translate(p.sx, p.sy);
@@ -472,7 +478,7 @@
       const ang = i * 2.4;
       const rr = coneR(u) * 0.5;
       const p = project(Math.cos(ang) * rr, u, Math.sin(ang) * rr);
-      const s = m.unit * coneR(u) * 3.4 * p.persp;
+      const s = m.treeUnit * coneR(u) * 3.4 * p.persp;
       l.globalAlpha = 0.048 * strength * (0.75 + 0.25 * Math.sin(time * 0.9 + i));
       l.drawImage(glow, p.sx - s / 2, p.sy - s / 2, s, s);
     }
@@ -487,9 +493,9 @@
     const cp = Math.cos(VIEW.pitch);
     const sp = Math.sin(VIEW.pitch);
     const focal = VIEW.focal;
-    const unit = m.unit;
+    const unit = m.treeUnit;
     const cx = m.cx;
-    const baseY = m.baseY;
+    const baseY = m.treeBaseY;
     const cY = VIEW.centerY;
     const rot = time * 0.045;
     const discT = reduced ? 1 : clamp((time - T.discStart) / (T.discFull - T.discStart), 0, 1);
@@ -585,7 +591,7 @@
     for (const strand of strands) {
       let prev = null;
       l.strokeStyle = '#eef6ff';
-      l.lineWidth = Math.max(0.7, strand.width * (m.unit / 620));
+      l.lineWidth = Math.max(0.7, strand.width * (m.treeUnit / 620));
       for (let i = 0; i <= 420; i += 1) {
         const t = i / 420;
         const p = strandPoint(strand, t, time);
@@ -607,7 +613,7 @@
       const show = clamp((reveal - b.t) / 0.05, 0, 1);
       if (show <= 0) continue;
       const p = strandPoint(strands[b.strand], b.t, time);
-      const r = m.unit * 0.0058 * b.size * p.persp;
+      const r = m.treeUnit * 0.0058 * b.size * p.persp;
       const pulse = 0.86 + 0.14 * Math.sin(time * 2.1 + b.phase);
       if (glow) {
         const s = r * 7;
@@ -652,7 +658,7 @@
       const tail = smoothstep(T.traceEnd - 0.3, T.traceEnd + 0.5, time) * 0.86;
       if (progress > tail) {
         l.strokeStyle = '#eef6ff';
-        l.lineWidth = Math.max(1.1, m.unit * 0.0024);
+        l.lineWidth = Math.max(1.1, m.treeUnit * 0.0024);
         l.globalAlpha = 0.7 * fade;
         l.beginPath();
         for (let i = 0; i <= 260; i += 1) {
@@ -678,7 +684,7 @@
       const tw = 0.6 + 0.4 * Math.sin(time * 9 + s.phase);
       l.globalAlpha = s.alpha * (1 - k) * fade * tw;
       l.fillStyle = TREE_COLORS[s.ci];
-      const size = s.size * (m.unit / 620);
+      const size = s.size * (m.treeUnit / 620);
       l.fillRect(p.sx, p.sy, size, size);
     }
 
@@ -692,15 +698,15 @@
     const oy = center.sy + (hp.sy - center.sy) * blend;
     const orbAlpha = orbIn * (1 - smoothstep(T.traceEnd, T.traceEnd + 0.55, time));
     if (orbAlpha > 0.01 && glow) {
-      const s = m.unit * 0.56 * (0.92 + 0.08 * Math.sin(time * 5));
+      const s = m.treeUnit * 0.56 * (0.92 + 0.08 * Math.sin(time * 5));
       l.globalAlpha = orbAlpha * 0.75;
       l.drawImage(glow, ox - s / 2, oy - s / 2, s, s);
-      const core = m.unit * 0.17;
+      const core = m.treeUnit * 0.17;
       l.globalAlpha = orbAlpha;
       l.drawImage(glow, ox - core / 2, oy - core / 2, core, core);
 
       // 横向镜头光晕
-      const len = m.unit * 0.78;
+      const len = m.treeUnit * 0.78;
       const streak = l.createLinearGradient(ox - len, 0, ox + len, 0);
       streak.addColorStop(0, 'rgba(170, 210, 255, 0)');
       streak.addColorStop(0.5, 'rgba(220, 238, 255, 0.85)');
@@ -730,7 +736,7 @@
     const alpha = reduced ? 1 : smoothstep(T.starAt, T.starAt + 0.3, time);
     if (alpha <= 0.01 || !glow) return;
     const p = project(0, 1.03 + (reduced ? 0 : Math.sin(time * 1.1) * 0.004), 0);
-    const outer = clamp(m.unit * 0.02, 9, 17);
+    const outer = clamp(m.treeUnit * 0.02, 8, 15);
     const burst = reduced ? 0 : 1 + 2.2 * Math.exp(-(time - T.starAt) * 2.4);
     const pulse = 0.92 + 0.08 * Math.sin(time * 2.2);
     const l = lctx;
