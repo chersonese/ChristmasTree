@@ -31,7 +31,6 @@
 
   // ── 固定机位：略俯视 + 偏转，让树有立体感 ──
   const VIEW = { yaw: 0.42, pitch: 0.17, focal: 3.2, R: 0.46, centerY: 0.5 };
-  const TREE_COLORS = ['#5EEAD4', '#67E8F9', '#A78BFA', '#C4B5FD', '#F0ABFC', '#E0F2FE', '#FFFFFF'];
   const TIERS = 12;
 
   const state = { time: 0, fireworkIndex: 0 };
@@ -40,6 +39,7 @@
   let dpr = 1;
   let m = null;
   let glow = null;
+  let glowWhite = null;
   let P = null;
   let colorIdx = null;
   let skyStars = [];
@@ -79,6 +79,186 @@
   function coneR(u) {
     const h = clamp(u, 0, 1);
     return VIEW.R * Math.pow(1 - h, 0.9) * (1 + 0.035 * Math.sin(h * TAU * TIERS));
+  }
+
+  // 树与螺旋光带共用这一角速度。釉色相位 = 转角 / 一圈，转回原位时颜色也回到原位。
+  const SPIN = 0.045;
+  const SLICES = 12;
+  const SLOTS = 7;
+  const SHEEN = 0.046;
+
+  function wrap01(v) {
+    v %= 1;
+    return v < 0 ? v + 1 : v;
+  }
+
+  function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }
+
+  function linearToSrgb(c) {
+    return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+  }
+
+  function rgbToOklab(r, g, b) {
+    const R = srgbToLinear(r / 255);
+    const G = srgbToLinear(g / 255);
+    const B = srgbToLinear(b / 255);
+    const l = 0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B;
+    const m = 0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B;
+    const s = 0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B;
+    const l_ = Math.cbrt(l);
+    const m_ = Math.cbrt(m);
+    const s_ = Math.cbrt(s);
+    return [
+      0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+      1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+      0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_,
+    ];
+  }
+
+  function oklabToRgb(L, a, b) {
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const R = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const G = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const B = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    const ch = (c) => {
+      const v = linearToSrgb(c < 0 ? 0 : c > 1 ? 1 : c);
+      return (v * 255 + 0.5) | 0;
+    };
+    return [ch(R), ch(G), ch(B)];
+  }
+
+  function mixLab(a, b, t) {
+    return [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+  }
+
+  function labCss(lab) {
+    const rgb = oklabToRgb(lab[0], lab[1], lab[2]);
+    return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+  }
+
+  // OKLab 里走一条节庆釉色：常绿 → 香槟金 → 琥珀 → 石榴红 → 暮玫瑰 → 珠光 → 冰鼠尾草。
+  // 相邻色相靠近，叠色不会脏；亮度收在一条窄带里，转动时是换光，不是忽明忽暗。
+  const GLAZE_STOPS = [
+    { t: 0.00, lab: [0.820, -0.098, 0.052] },
+    { t: 0.16, lab: [0.850, -0.070, 0.040] },
+    { t: 0.30, lab: [0.875, 0.008, 0.080] },
+    { t: 0.42, lab: [0.835, 0.045, 0.088] },
+    { t: 0.54, lab: [0.735, 0.120, 0.042] },
+    { t: 0.66, lab: [0.805, 0.070, 0.022] },
+    { t: 0.78, lab: [0.905, 0.008, -0.014] },
+    { t: 0.90, lab: [0.845, -0.058, 0.018] },
+    { t: 1.00, lab: [0.820, -0.098, 0.052] },
+  ];
+
+  const RIBBON_LAB = rgbToOklab(238, 244, 252);
+  const METAL_LAB = rgbToOklab(241, 212, 154);
+  const PEARL_LAB = rgbToOklab(236, 242, 248);
+
+  function jewelLab(phase) {
+    const p = wrap01(phase);
+    let i = 0;
+    while (i < GLAZE_STOPS.length - 2 && GLAZE_STOPS[i + 1].t <= p) i += 1;
+    const a = GLAZE_STOPS[i];
+    const b = GLAZE_STOPS[i + 1];
+    const span = b.t - a.t;
+    const t = span <= 1e-6 ? 0 : smoothstep(0, 1, (p - a.t) / span);
+    return mixLab(a.lab, b.lab, t);
+  }
+
+  function slotLab(phase, slot) {
+    const jewel = jewelLab(phase);
+    if (slot >= 6) return [0.972, jewel[1] * 0.34, jewel[2] * 0.34];
+    const lift = slot / 5;
+    const climb = mixLab(jewel, jewelLab(phase + 0.06), lift * 0.45);
+    const pale = [0.948, climb[1] * 0.26, climb[2] * 0.26];
+    const eased = lift * lift * (3 - 2 * lift);
+    return mixLab(climb, pale, eased * 0.76);
+  }
+
+  function glazePhase(worldAngle, rot) {
+    let d = worldAngle - (VIEW.yaw + Math.PI / 2);
+    d -= Math.round(d / TAU) * TAU;
+    return rot / TAU + Math.sin(d) * SHEEN;
+  }
+
+  function worldSlice(angle) {
+    let s = Math.floor(wrap01(angle / TAU) * SLICES);
+    if (s < 0 || s >= SLICES) s = 0;
+    return s;
+  }
+
+  let glazeFrame = null;
+
+  function updateGlaze(time) {
+    const rot = time * SPIN;
+    if (!glazeFrame) {
+      glazeFrame = {
+        rot: 0,
+        body: new Array(SLICES * SLOTS),
+        ribbon: new Array(SLICES),
+        gold: new Array(SLICES),
+        pearl: new Array(SLICES),
+        front: [255, 248, 240],
+      };
+    }
+    for (let s = 0; s < SLICES; s += 1) {
+      const world = ((s + 0.5) / SLICES) * TAU;
+      const phase = glazePhase(world, rot);
+      const jewel = jewelLab(phase);
+      for (let slot = 0; slot < SLOTS; slot += 1) {
+        glazeFrame.body[s * SLOTS + slot] = labCss(slotLab(phase, slot));
+      }
+      glazeFrame.ribbon[s] = labCss(mixLab(RIBBON_LAB, jewel, 0.42));
+      glazeFrame.gold[s] = labCss(mixLab(METAL_LAB, jewel, 0.38));
+      glazeFrame.pearl[s] = labCss(mixLab(PEARL_LAB, jewel, 0.2));
+    }
+    const frontLab = jewelLab(rot / TAU);
+    const front = oklabToRgb(frontLab[0], frontLab[1], frontLab[2]);
+    glazeFrame.front[0] = front[0];
+    glazeFrame.front[1] = front[1];
+    glazeFrame.front[2] = front[2];
+    glazeFrame.rot = rot;
+    paintTreeGlow(front);
+  }
+
+  function paintTreeGlow(tint) {
+    if (!glowWhite) return;
+    if (!glazeFrame.tint) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      glazeFrame.tint = c;
+      glazeFrame.tctx = c.getContext('2d');
+    }
+    const g = glazeFrame.tctx;
+    g.clearRect(0, 0, 128, 128);
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(glowWhite, 0, 0);
+    g.globalCompositeOperation = 'source-atop';
+    const mix = (k) => {
+      const r = (tint[0] * k + 255 * (1 - k)) | 0;
+      const gc = (tint[1] * k + 255 * (1 - k)) | 0;
+      const b = (tint[2] * k + 255 * (1 - k)) | 0;
+      return `rgb(${r},${gc},${b})`;
+    };
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, '#ffffff');
+    grd.addColorStop(0.2, mix(0.42));
+    grd.addColorStop(0.55, mix(0.78));
+    grd.addColorStop(1, mix(1));
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    g.globalCompositeOperation = 'source-over';
   }
 
   // 树的视觉距离：缩小投影尺度并抬高落点，让树显得更远；烟花仍用原始 unit
@@ -135,6 +315,23 @@
     return c;
   }
 
+  function makeWhiteGlow() {
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d');
+    const r = size / 2;
+    const grd = g.createRadialGradient(r, r, 0, r, r, r);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.14, 'rgba(255,255,255,0.82)');
+    grd.addColorStop(0.36, 'rgba(255,255,255,0.24)');
+    grd.addColorStop(0.66, 'rgba(255,255,255,0.05)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, size, size);
+    return c;
+  }
+
   // ── 世界构建 ──
   function buildWorld() {
     const rand = mulberry32(20261225);
@@ -177,9 +374,13 @@
       P.ph[i] = rand() * TAU;
       P.sp[i] = 0.5 + rand() * 1.5;
       P.flare[i] = rand() < 0.03 ? 1 : 0;
-      // 沿树高由青绿过渡到冰蓝、紫、粉；白色作为高光点缀
+      // 高度决定明度层次，方位决定釉色切面；高光仍是带一点当前色相的雪白色
       const cv = rand();
-      P.ci[i] = cv > 0.86 ? 6 : clamp(Math.floor(u * 6 + (cv - 0.5) * 1.4), 0, 5);
+      const slot = cv > 0.86 ? 6 : clamp(Math.floor(u * 6 + (cv - 0.5) * 1.4), 0, 5);
+      let slice = Math.floor((P.th[i] / TAU) * SLICES);
+      if (slice < 0) slice = 0;
+      if (slice >= SLICES) slice = SLICES - 1;
+      P.ci[i] = slice * SLOTS + slot;
 
       // 收拢前仍是同一朝向的锥，只略宽、略矮，避免铺成贴着水面的实心圆盘。
       P.dR[i] = P.tr[i] * (1.14 + rand() * 0.28) + 0.008;
@@ -188,7 +389,7 @@
       P.delay[i] = P.u[i] * 0.28 + rand() * 0.1;
     }
 
-    const groups = Array.from({ length: TREE_COLORS.length }, () => []);
+    const groups = Array.from({ length: SLICES * SLOTS }, () => []);
     for (let i = 0; i < n; i += 1) groups[P.ci[i]].push(i);
     colorIdx = groups.map((g) => Int32Array.from(g));
 
@@ -219,7 +420,7 @@
       const st = Math.pow(rand(), 0.9);
       sparkles.push({
         t: st,
-        ci: clamp(Math.floor(st * TREE_COLORS.length), 0, TREE_COLORS.length - 1),
+        ci: clamp(Math.floor(st * 6), 0, 5),
         ox: (rand() - 0.5) * 0.11,
         oy: (rand() - 0.5) * 0.09,
         oz: (rand() - 0.5) * 0.11,
@@ -427,10 +628,17 @@
     ctx.globalCompositeOperation = 'lighter';
     ctx.translate(p.sx, p.sy);
     ctx.scale(1, ry / rx);
+    const c = glazeFrame.front;
+    const tone = (k, a) => {
+      const r = (c[0] * k + 255 * (1 - k)) | 0;
+      const gch = (c[1] * k + 248 * (1 - k)) | 0;
+      const b = (c[2] * k + 240 * (1 - k)) | 0;
+      return `rgba(${r},${gch},${b},${a})`;
+    };
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    g.addColorStop(0, `rgba(224, 238, 255, ${0.44 * strength})`);
-    g.addColorStop(0.5, `rgba(160, 202, 242, ${0.17 * strength})`);
-    g.addColorStop(1, 'rgba(150, 196, 240, 0)');
+    g.addColorStop(0, tone(0.62, 0.42 * strength));
+    g.addColorStop(0.5, tone(0.5, 0.16 * strength));
+    g.addColorStop(1, tone(0.5, 0));
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, rx, 0, TAU);
@@ -477,8 +685,8 @@
       const rr = coneR(u) * 0.5;
       const p = project(Math.cos(ang) * rr, u, Math.sin(ang) * rr);
       const s = m.treeUnit * coneR(u) * 3.4 * p.persp;
-      l.globalAlpha = 0.048 * strength * (0.75 + 0.25 * Math.sin(time * 0.9 + i));
-      l.drawImage(glow, p.sx - s / 2, p.sy - s / 2, s, s);
+      l.globalAlpha = 0.055 * strength * (0.75 + 0.25 * Math.sin(time * 0.9 + i));
+      l.drawImage(glazeFrame.tint || glow, p.sx - s / 2, p.sy - s / 2, s, s);
     }
     l.restore();
   }
@@ -495,7 +703,7 @@
     const cx = m.cx;
     const baseY = m.treeBaseY;
     const cY = VIEW.centerY;
-    const rot = time * 0.045;
+    const rot = glazeFrame.rot;
     if (!reduced && time < T.discStart) return;
     const intro = reduced ? 1 : smoothstep(T.discStart, T.discStart + 0.65, time);
     const bright = reduced ? 1 : 0.4 + 0.6 * smoothstep(4.6, 6.8, time);
@@ -563,21 +771,31 @@
         }
         if (P.flare[i] && mi >= 1) {
           const s = size * 8;
-          l.globalAlpha = a * 0.7;
-          l.drawImage(glow, sx - s / 2, sy - s / 2, s, s);
+          l.globalAlpha = a * 0.72;
+          l.drawImage(glazeFrame.tint || glow, sx - s / 2, sy - s / 2, s, s);
         }
       }
     }
 
-    for (let c = 0; c < TREE_COLORS.length; c += 1) pass(colorIdx[c], TREE_COLORS[c]);
+    for (let os = 0; os < SLICES; os += 1) {
+      const ws = worldSlice(((os + 0.5) / SLICES) * TAU + rot);
+      const base = ws * SLOTS;
+      for (let slot = 0; slot < SLOTS; slot += 1) {
+        const idx = colorIdx[os * SLOTS + slot];
+        if (idx.length === 0) continue;
+        pass(idx, glazeFrame.body[base + slot]);
+      }
+    }
   }
 
   // ── 螺旋光带 + 金色小球 ──
   function strandPoint(strand, t, time) {
     const u = 0.02 + t * 0.95;
-    const ang = t * TAU * strand.turns + strand.phase + time * 0.045;
+    const ang = t * TAU * strand.turns + strand.phase + time * SPIN;
     const r = coneR(u) * 1.07 + 0.012;
-    return project(Math.cos(ang) * r, u, Math.sin(ang) * r);
+    const p = project(Math.cos(ang) * r, u, Math.sin(ang) * r);
+    p.ang = ang;
+    return p;
   }
 
   function drawGarland(time) {
@@ -590,7 +808,6 @@
 
     for (const strand of strands) {
       let prev = null;
-      l.strokeStyle = '#eef6ff';
       l.lineWidth = Math.max(0.7, strand.width * (m.treeUnit / 620));
       for (let i = 0; i <= 420; i += 1) {
         const t = i / 420;
@@ -598,6 +815,7 @@
         if (prev) {
           const show = clamp((reveal - t) / 0.06, 0, 1);
           if (show > 0) {
+            l.strokeStyle = glazeFrame.ribbon[worldSlice(p.ang)];
             l.globalAlpha = strand.alpha * (0.1 + 0.72 * p.depth) * show;
             l.beginPath();
             l.moveTo(prev.sx, prev.sy);
@@ -617,11 +835,12 @@
       const pulse = 0.86 + 0.14 * Math.sin(time * 2.1 + b.phase);
       if (glow) {
         const s = r * 7;
-        l.globalAlpha = 0.5 * show * pulse;
-        l.drawImage(glow, p.sx - s / 2, p.sy - s / 2, s, s);
+        l.globalAlpha = 0.55 * show * pulse;
+        l.drawImage(glazeFrame.tint || glow, p.sx - s / 2, p.sy - s / 2, s, s);
       }
       l.globalAlpha = (0.35 + 0.6 * p.depth) * show;
-      l.fillStyle = b.gold ? '#f1d49a' : '#e8f1fb';
+      const ws = worldSlice(p.ang);
+      l.fillStyle = b.gold ? glazeFrame.gold[ws] : glazeFrame.pearl[ws];
       l.beginPath();
       l.arc(p.sx, p.sy, r, 0, TAU);
       l.fill();
@@ -683,7 +902,8 @@
       const p = project(q.x + s.ox + s.vx * age, q.u + s.oy + s.vy * age, q.z + s.oz);
       const tw = 0.6 + 0.4 * Math.sin(time * 9 + s.phase);
       l.globalAlpha = s.alpha * (1 - k) * fade * tw;
-      l.fillStyle = TREE_COLORS[s.ci];
+      const ang = 0.8 + s.t * TAU * 4.6;
+      l.fillStyle = glazeFrame.body[worldSlice(ang) * SLOTS + s.ci];
       const size = s.size * (m.treeUnit / 620);
       l.fillRect(p.sx, p.sy, size, size);
     }
@@ -757,10 +977,14 @@
     for (let i = 0; i < 8; i += 1) {
       l.rotate(Math.PI / 4);
       const len = (i % 2 === 0 ? outer * 11 : outer * 5) * burst * pulse;
+      const c = glazeFrame.front;
+      const rr = (230 * 0.5 + c[0] * 0.5) | 0;
+      const gg = (236 * 0.5 + c[1] * 0.5) | 0;
+      const bb = (244 * 0.5 + c[2] * 0.5) | 0;
       const ray = l.createLinearGradient(0, 0, len, 0);
-      ray.addColorStop(0, 'rgba(255,255,255,0.95)');
-      ray.addColorStop(0.35, 'rgba(220,236,255,0.42)');
-      ray.addColorStop(1, 'rgba(200,225,255,0)');
+      ray.addColorStop(0, 'rgba(255,252,246,0.95)');
+      ray.addColorStop(0.35, `rgba(${rr},${gg},${bb},0.4)`);
+      ray.addColorStop(1, `rgba(${rr},${gg},${bb},0)`);
       l.strokeStyle = ray;
       l.lineWidth = i % 2 === 0 ? 1.35 : 0.8;
       l.globalAlpha = alpha;
@@ -770,8 +994,9 @@
       l.stroke();
     }
 
+    const c = glazeFrame.front;
     l.globalAlpha = alpha;
-    l.fillStyle = '#ffffff';
+    l.fillStyle = `rgb(${(255 * 0.9 + c[0] * 0.1) | 0},${(250 * 0.9 + c[1] * 0.1) | 0},${(244 * 0.9 + c[2] * 0.1) | 0})`;
     starPath(outer * 0.78, outer * 0.32);
     l.fill();
     l.restore();
@@ -898,6 +1123,7 @@
 
   function draw(time) {
     if (!m) return;
+    updateGlaze(time);
     updateCodeScroll(time);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1085,6 +1311,7 @@
 
   function init() {
     glow = makeGlow();
+    glowWhite = makeWhiteGlow();
     initCodePanel();
     initText();
     resize();
