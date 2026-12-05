@@ -1,3 +1,12 @@
+/* Pinyon Script — SIL Open Font License, see fonts/OFL.txt */
+@font-face {
+  font-family: "Pinyon Script";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/PinyonScript-Regular.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
   --bg: #030a17;
@@ -122,20 +131,43 @@ canvas {
 .cm { color: #253444; font-style: italic; }
 .num { color: #5b536e; }
 
-/* 底部 Merry Christmas：逐字写出 */
+/* 水面问候：落在树冠投影之下，书法字 + 一层很轻的暗底 */
 .merry {
   position: fixed;
   z-index: 4;
   left: 50%;
-  bottom: 17%;
+  bottom: clamp(16px, 3vh, 34px);
   transform: translateX(-50%);
   white-space: nowrap;
-  font-family: "Snell Roundhand", "Apple Chancery", "Segoe Script", "Brush Script MT", cursive;
-  font-size: clamp(30px, 3.8vw, 60px);
-  font-style: italic;
+  font-family: "Pinyon Script", "Snell Roundhand", "Apple Chancery", "Segoe Script", "Brush Script MT", cursive;
+  font-size: clamp(36px, 4.3vw, 68px);
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.15;
   letter-spacing: 0.01em;
   color: #f2f8ff;
-  text-shadow: 0 0 6px rgba(235, 245, 255, 0.85), 0 0 26px rgba(150, 200, 255, 0.5);
+  text-shadow:
+    0 1px 2px rgba(2, 6, 14, 0.72),
+    0 10px 20px rgba(2, 6, 14, 0.4);
+  pointer-events: none;
+}
+
+.merry::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 52%;
+  width: 112%;
+  height: 2.4em;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(2, 8, 16, 0.5) 0%,
+    rgba(2, 8, 16, 0.2) 46%,
+    rgba(2, 8, 16, 0) 72%
+  );
+  opacity: var(--ink, 0);
   pointer-events: none;
 }
 
@@ -157,12 +189,16 @@ canvas {
 @media (max-width: 900px) {
   .code-panel { width: 40vw; }
   .code-body { font-size: 8px; }
-  .merry { left: 54%; bottom: 14%; }
+  .merry { left: 54%; bottom: clamp(14px, 4.5vh, 40px); }
 }
 
 @media (max-width: 620px) {
   .code-panel { display: none; }
-  .merry { left: 54%; font-size: 30px; }
+  .merry { left: 54%; font-size: 36px; }
+}
+
+@media (max-height: 520px) {
+  .merry { bottom: 10px; font-size: 30px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
