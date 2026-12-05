@@ -17,16 +17,14 @@
     orbIn: 0.05,
     traceStart: 1.0,
     traceEnd: 3.6,
-    discStart: 2.9,
-    condStart: 3.12,
     garlandStart: 5.8,
     garlandEnd: 7.6,
     starAt: 7.9,
     textStart: 8.6,
     textStep: 0.13,
-    fireworkStart: 8.9,
+    // 树还在随光点往上长时就放第一朵，不抢开场，也不等整棵树亮齐
+    fireworkStart: 1.75,
   };
-  const COND_DUR = 1.15;
   const TRACE_FADE = 4.9;
 
   // ── 固定机位：略俯视 + 偏转，让树有立体感 ──
@@ -81,8 +79,9 @@
     return VIEW.R * Math.pow(1 - h, 0.9) * (1 + 0.035 * Math.sin(h * TAU * TIERS));
   }
 
-  // 树与螺旋光带共用这一角速度。釉色相位 = 转角 / 一圈，转回原位时颜色也回到原位。
+  // 树与螺旋光带共用这一角速度。釉色仍只跟转角走，但每圈多走 0.4 段，颜色稍快、依然连续。
   const SPIN = 0.045;
+  const GLAZE_RATE = 1.4;
   const SLICES = 12;
   const SLOTS = 7;
   const SHEEN = 0.046;
@@ -194,7 +193,7 @@
   function glazePhase(worldAngle, rot) {
     let d = worldAngle - (VIEW.yaw + Math.PI / 2);
     d -= Math.round(d / TAU) * TAU;
-    return rot / TAU + Math.sin(d) * SHEEN;
+    return (rot / TAU) * GLAZE_RATE + Math.sin(d) * SHEEN;
   }
 
   function worldSlice(angle) {
@@ -228,7 +227,7 @@
       glazeFrame.gold[s] = labCss(mixLab(METAL_LAB, jewel, 0.62));
       glazeFrame.pearl[s] = labCss(mixLab(PEARL_LAB, jewel, 0.5));
     }
-    const frontLab = jewelLab(rot / TAU);
+    const frontLab = jewelLab((rot / TAU) * GLAZE_RATE);
     const front = oklabToRgb(frontLab[0], frontLab[1], frontLab[2]);
     glazeFrame.front[0] = front[0];
     glazeFrame.front[1] = front[1];
@@ -709,11 +708,10 @@
     const baseY = m.treeBaseY;
     const cY = VIEW.centerY;
     const rot = glazeFrame.rot;
-    if (!reduced && time < T.discStart) return;
-    const intro = reduced ? 1 : smoothstep(T.discStart, T.discStart + 0.65, time);
-    const bright = reduced ? 1 : 0.4 + 0.6 * smoothstep(4.6, 6.8, time);
+    if (!reduced && time < T.traceStart) return;
+    const front = leadHeight(time);
+    const bright = reduced ? 1 : 0.72 + 0.28 * smoothstep(4.6, 6.8, time);
     const sizeScale = unit / 620;
-    const condT = reduced ? 1e9 : time - T.condStart;
 
     const l = lctx;
     l.globalCompositeOperation = 'lighter';
@@ -722,14 +720,12 @@
       l.fillStyle = color;
       for (let k = 0; k < idx.length; k += stride) {
         const i = idx[k];
-        let mi = 1;
-        if (condT < 1e8) {
-          const kk = (condT - P.delay[i]) / COND_DUR;
-          mi = kk <= 0 ? 0 : kk >= 1 ? 1 : kk * kk * (3 - 2 * kk);
-        }
-        if (mi <= 0) continue;
-        // 粒子开始移动时才显形，避免在水面堆成一块等待中的亮斑
-        const ap = mi >= 1 ? 1 : intro * clamp(mi / 0.16, 0, 1);
+        // 光点升过这层之后，粒子才从略宽的锥收成树冠；光点上方不画
+        const ahead = front - P.u[i] - (P.delay[i] - 0.14) * 0.22;
+        const reveal = ahead <= -0.03 ? 0 : ahead >= 0.12 ? 1 : smoothstep(-0.03, 0.12, ahead);
+        if (reveal <= 0.012) continue;
+        const mi = reduced ? 1 : (ahead <= 0 ? 0 : ahead >= 0.36 ? 1 : smoothstep(0, 0.36, ahead));
+        const ap = reveal * (0.64 + 0.36 * mi);
         if (ap <= 0) continue;
 
         const thTree = P.th[i] + rot;
@@ -762,7 +758,7 @@
         const depth = clamp((z2 + 0.6) / 1.2, 0, 1);
 
         const tw = 0.56 + 0.44 * Math.sin(time * P.sp[i] + P.ph[i]);
-        const lum = mi >= 1 ? bright : bright * (0.92 + 0.08 * mi) + 0.32 * (1 - mi);
+        const lum = bright * (0.76 + 0.24 * mi);
         const a = P.al[i] * tw * lum * (0.48 + 0.52 * depth) * ap;
         if (a < 0.02) continue;
         const size = P.sz[i] * sizeScale * (0.82 + 0.4 * depth) * (mi < 1 ? 1.04 : 1);
@@ -856,6 +852,16 @@
       l.fill();
     }
     l.restore();
+  }
+
+  // 光点沿螺旋上升时的高度。树的显现跟这个高度走，到顶后再留一点收尾。
+  function leadHeight(time) {
+    if (reduced) return 1.2;
+    if (time <= T.traceStart) return -0.05;
+    const p = easeOut((time - T.traceStart) / (T.traceEnd - T.traceStart));
+    const climb = 0.015 + clamp(p, 0, 1) * 0.965;
+    const settle = smoothstep(T.traceEnd - 0.15, T.traceEnd + 0.45, time);
+    return climb + settle * 0.16;
   }
 
   // ── 开场：光球沿锥形螺旋画线 ──
@@ -1264,9 +1270,12 @@
     const el = document.getElementById('merry');
     if (!el) return;
     merryEl = el;
-    el.innerHTML = Array.from('Merry Christmas').map((ch) =>
-      ch === ' ' ? '<span class="gap"> </span>' : `<span>${ch}</span>`
-    ).join('');
+    let letter = 0;
+    el.innerHTML = Array.from('Merry Christmas').map((ch) => {
+      if (ch === ' ') return '<span class="gap"> </span>';
+      letter += 1;
+      return `<span style="--i:${letter}">${ch}</span>`;
+    }).join('');
     merryLetters = Array.from(el.querySelectorAll('span:not(.gap)'));
   }
 

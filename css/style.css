@@ -131,24 +131,32 @@ canvas {
 .cm { color: #253444; font-style: italic; }
 .num { color: #5b536e; }
 
-/* 水面问候：落在树冠投影之下，书法字 + 一层很轻的暗底 */
+/* 水面问候：仍贴着近处水面，象牙底色里走一条很慢的香槟高光，字下有一道压扁的水中倒影 */
 .merry {
   position: fixed;
   z-index: 4;
   left: 50%;
-  bottom: clamp(16px, 3vh, 34px);
+  bottom: clamp(36px, 6.5vh, 72px);
   transform: translateX(-50%);
   white-space: nowrap;
   font-family: "Pinyon Script", "Snell Roundhand", "Apple Chancery", "Segoe Script", "Brush Script MT", cursive;
-  font-size: clamp(36px, 4.3vw, 68px);
+  font-size: clamp(40px, 4.6vw, 72px);
   font-style: normal;
   font-weight: 400;
-  line-height: 1.15;
-  letter-spacing: 0.01em;
-  color: #f2f8ff;
-  text-shadow:
-    0 1px 2px rgba(2, 6, 14, 0.72),
-    0 10px 20px rgba(2, 6, 14, 0.4);
+  line-height: 1.05;
+  letter-spacing: 0.015em;
+  color: #f4efe6;
+  filter:
+    drop-shadow(0 1px 1px rgba(3, 8, 16, 0.72))
+    drop-shadow(0 10px 18px rgba(3, 8, 16, 0.38))
+    drop-shadow(0 0 14px rgba(226, 196, 148, 0.22));
+  -webkit-box-reflect: below 1px linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.42) 10%,
+    rgba(255, 255, 255, 0.16) 36%,
+    rgba(255, 255, 255, 0) 72%
+  );
   pointer-events: none;
 }
 
@@ -157,15 +165,15 @@ canvas {
   position: absolute;
   z-index: -1;
   left: 50%;
-  top: 52%;
-  width: 112%;
-  height: 2.4em;
+  top: 58%;
+  width: 118%;
+  height: 2.6em;
   transform: translate(-50%, -50%);
   background: radial-gradient(
-    ellipse at 50% 55%,
-    rgba(2, 8, 16, 0.5) 0%,
-    rgba(2, 8, 16, 0.2) 46%,
-    rgba(2, 8, 16, 0) 72%
+    ellipse at 50% 50%,
+    rgba(2, 8, 16, 0.42) 0%,
+    rgba(2, 8, 16, 0.16) 48%,
+    rgba(2, 8, 16, 0) 74%
   );
   opacity: var(--ink, 0);
   pointer-events: none;
@@ -174,11 +182,32 @@ canvas {
 .merry span {
   display: inline-block;
   opacity: 0;
-  will-change: opacity, transform;
+  will-change: opacity, transform, background-position;
+  background-image: linear-gradient(
+    102deg,
+    #efe6d6 0%,
+    #f7f1e6 28%,
+    #f3ddb0 46%,
+    #fff9ef 50%,
+    #f6ead4 56%,
+    #e4edf1 100%
+  );
+  background-size: 280% 100%;
+  background-position: 80% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: letterSheen 11s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -0.42s);
 }
 
 .merry span.gap {
   width: 0.3em;
+}
+
+@keyframes letterSheen {
+  0%, 100% { background-position: 130% 0; }
+  50% { background-position: -30% 0; }
 }
 
 @keyframes panelIn {
@@ -189,18 +218,19 @@ canvas {
 @media (max-width: 900px) {
   .code-panel { width: 40vw; }
   .code-body { font-size: 8px; }
-  .merry { left: 54%; bottom: clamp(14px, 4.5vh, 40px); }
+  .merry { left: 54%; bottom: clamp(28px, 6vh, 56px); }
 }
 
 @media (max-width: 620px) {
   .code-panel { display: none; }
-  .merry { left: 54%; font-size: 36px; }
+  .merry { left: 54%; font-size: 38px; }
 }
 
 @media (max-height: 520px) {
-  .merry { bottom: 10px; font-size: 30px; }
+  .merry { bottom: 18px; font-size: 30px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .code-panel { animation: none; }
+  .merry span { animation: none; }
 }
