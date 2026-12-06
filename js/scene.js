@@ -17,15 +17,16 @@
     orbIn: 0.05,
     traceStart: 1.0,
     traceEnd: 3.6,
-    garlandStart: 5.8,
-    garlandEnd: 7.6,
-    starAt: 7.9,
-    textStart: 8.6,
-    textStep: 0.13,
+    // 光点抵达的同时化作树顶星，光尘接着沉成光带，问候是这一句的收束
+    starAt: 3.4,
+    garlandStart: 3.25,
+    garlandEnd: 5.05,
+    textStart: 4.85,
+    textStep: 0.55,
     // 树还在随光点往上长时就放第一朵，不抢开场，也不等整棵树亮齐
     fireworkStart: 1.75,
   };
-  const TRACE_FADE = 4.9;
+  const TRACE_FADE = 5.15;
 
   // ── 固定机位：略俯视 + 偏转，让树有立体感 ──
   const VIEW = { yaw: 0.42, pitch: 0.17, focal: 3.2, R: 0.46, centerY: 0.5 };
@@ -809,8 +810,16 @@
     return p;
   }
 
+  function garlandShow(time, t) {
+    if (reduced) return 1;
+    const reveal = smoothstep(T.garlandStart, T.garlandEnd, time);
+    if (reveal <= 0) return 0;
+    // 下段先沉下来，上段跟着收，整段是缓入缓出，不是匀速爬升
+    return smoothstep(t * 0.2, 0.58 + t * 0.42, reveal);
+  }
+
   function drawGarland(time) {
-    const reveal = reduced ? 1 : clamp((time - T.garlandStart) / (T.garlandEnd - T.garlandStart), 0, 1);
+    const reveal = reduced ? 1 : smoothstep(T.garlandStart, T.garlandEnd, time);
     if (reveal <= 0) return;
     const l = lctx;
     l.save();
@@ -824,7 +833,7 @@
         const t = i / 420;
         const p = strandPoint(strand, t, time);
         if (prev) {
-          const show = clamp((reveal - t) / 0.06, 0, 1);
+          const show = garlandShow(time, t);
           if (show > 0) {
             l.strokeStyle = glazeFrame.ribbon[worldSlice(p.ang)];
             l.globalAlpha = strand.alpha * (0.1 + 0.72 * p.depth) * show;
@@ -839,7 +848,7 @@
     }
 
     for (const b of balls) {
-      const show = clamp((reveal - b.t) / 0.05, 0, 1);
+      const show = garlandShow(time, b.t);
       if (show <= 0) continue;
       const p = strandPoint(strands[b.strand], b.t, time);
       const r = m.treeUnit * 0.0058 * b.size * p.persp;
@@ -884,42 +893,39 @@
 
   function drawTracer(time) {
     if (reduced) return;
-    const fade = 1 - smoothstep(T.traceEnd + 0.5, TRACE_FADE, time);
-    if (fade <= 0.01) return;
+    const fade = 1 - smoothstep(T.traceEnd + 0.25, TRACE_FADE, time);
     const progress = easeOut((time - T.traceStart) / (T.traceEnd - T.traceStart));
+    if (progress <= 0 && fade <= 0.01) return;
     const l = lctx;
     l.save();
     l.globalCompositeOperation = 'lighter';
     l.lineCap = 'round';
     l.lineJoin = 'round';
 
-    if (progress > 0) {
-      // 光尘拖尾：靠近光点更亮，远处只剩细碎的暖色，不再是一条白线
-      const tail = smoothstep(T.traceEnd - 0.3, T.traceEnd + 0.5, time) * 0.86;
-      if (progress > tail) {
-        const c = glazeFrame.front;
-        const dust = `rgb(${(c[0] * 0.45 + 255 * 0.55) | 0},${(c[1] * 0.4 + 244 * 0.6) | 0},${(c[2] * 0.28 + 220 * 0.72) | 0})`;
-        const stamp = glazeFrame.tint || glow;
-        for (let i = 0; i <= 150; i += 1) {
-          const t = tail + (i / 150) * (progress - tail);
-          const along = (t - tail) / Math.max(1e-4, progress - tail);
-          const q = tracer(t);
-          const p = project(q.x, q.u, q.z);
-          const s = m.treeUnit * (0.012 + along * 0.02) * p.persp;
-          l.globalAlpha = fade * (0.04 + 0.22 * along * along) * (0.4 + 0.6 * p.depth);
-          if (stamp) l.drawImage(stamp, p.sx - s / 2, p.sy - s / 2, s, s);
-          l.globalAlpha = fade * 0.16 * along;
-          l.fillStyle = dust;
-          l.beginPath();
-          l.arc(p.sx, p.sy, Math.max(0.6, s * 0.18), 0, TAU);
-          l.fill();
-        }
+    if (progress > 0 && fade > 0.01) {
+      // 光尘留在原处慢慢淡去，让位给正在沉下来的光带
+      const c = glazeFrame.front;
+      const dust = `rgb(${(c[0] * 0.45 + 255 * 0.55) | 0},${(c[1] * 0.4 + 244 * 0.6) | 0},${(c[2] * 0.28 + 220 * 0.72) | 0})`;
+      const stamp = glazeFrame.tint || glow;
+      for (let i = 0; i <= 150; i += 1) {
+        const t = (i / 150) * progress;
+        const along = i / 150;
+        const q = tracer(t);
+        const p = project(q.x, q.u, q.z);
+        const s = m.treeUnit * (0.012 + along * 0.02) * p.persp;
+        l.globalAlpha = fade * (0.04 + 0.22 * along * along) * (0.4 + 0.6 * p.depth);
+        if (stamp) l.drawImage(stamp, p.sx - s / 2, p.sy - s / 2, s, s);
+        l.globalAlpha = fade * 0.16 * along;
+        l.fillStyle = dust;
+        l.beginPath();
+        l.arc(p.sx, p.sy, Math.max(0.6, s * 0.18), 0, TAU);
+        l.fill();
       }
     }
 
     // 火花
     const head = progress;
-    for (const s of sparkles) {
+    if (fade > 0.01) for (const s of sparkles) {
       if (s.t > head) continue;
       const age = (head - s.t) * (T.traceEnd - T.traceStart);
       const k = age / s.life;
@@ -937,20 +943,25 @@
     // 光球
     const orbIn = smoothstep(T.orbIn, T.orbIn + 0.35, time);
     const center = project(0, 0.5, 0);
-    const q = tracer(progress);
+    const q = tracer(Math.min(progress, 1));
     const hp = project(q.x, q.u, q.z);
+    const tip = project(0, 1.03, 0);
     const blend = smoothstep(T.traceStart - 0.22, T.traceStart + 0.18, time);
-    const ox = center.sx + (hp.sx - center.sx) * blend;
-    const oy = center.sy + (hp.sy - center.sy) * blend;
-    const orbAlpha = orbIn * (1 - smoothstep(T.traceEnd, T.traceEnd + 0.55, time));
+    const toStar = smoothstep(T.traceEnd - 0.4, T.traceEnd + 0.55, time);
+    const hx = center.sx + (hp.sx - center.sx) * blend;
+    const hy = center.sy + (hp.sy - center.sy) * blend;
+    const ox = hx + (tip.sx - hx) * toStar;
+    const oy = hy + (tip.sy - hy) * toStar;
+    const orbAlpha = orbIn * (1 - smoothstep(T.traceEnd - 0.05, T.traceEnd + 0.62, time));
     if (orbAlpha > 0.01 && glow) {
       const rest = 1 - blend;
       const pulse = 0.94 + 0.06 * Math.sin(time * 3.2);
       const stamp = glazeFrame.tint || glow;
-      const s = m.treeUnit * (0.22 - 0.06 * rest) * pulse;
+      const shrink = 1 - toStar * 0.55;
+      const s = m.treeUnit * (0.22 - 0.06 * rest) * pulse * shrink;
       l.globalAlpha = orbAlpha * (0.55 - 0.18 * rest);
       l.drawImage(stamp, ox - s / 2, oy - s / 2, s, s);
-      const core = m.treeUnit * (0.07 - 0.015 * rest);
+      const core = m.treeUnit * (0.07 - 0.015 * rest) * shrink;
       l.globalAlpha = orbAlpha * 0.9;
       l.drawImage(glowWhite || glow, ox - core / 2, oy - core / 2, core, core);
     }
@@ -972,11 +983,12 @@
   }
 
   function drawStar(time) {
-    const alpha = reduced ? 1 : smoothstep(T.starAt, T.starAt + 0.3, time);
+    const alpha = reduced ? 1 : smoothstep(T.starAt, T.starAt + 0.8, time);
     if (alpha <= 0.01 || !glow) return;
     const p = project(0, 1.03 + (reduced ? 0 : Math.sin(time * 1.1) * 0.004), 0);
     const outer = clamp(m.treeUnit * 0.02, 8, 15);
-    const burst = reduced ? 0 : 1 + 2.2 * Math.exp(-(time - T.starAt) * 2.4);
+    const born = Math.max(0, time - (T.traceEnd - 0.1));
+    const burst = reduced ? 0 : 1 + 0.5 * Math.exp(-born * 1.5);
     const pulse = 0.92 + 0.08 * Math.sin(time * 2.2);
     const l = lctx;
     l.save();
@@ -1039,7 +1051,7 @@
     const rand = mulberry32(9000 + index * 131);
     const palette = fireworkPalette();
     const kind = index % 4;
-    const rising = state.time < 6.2;
+    const rising = state.time < T.traceEnd + 0.35;
     const x = spot[0] * m.w;
     const y = spot[1] * m.h;
     const count = (rising ? 78 : 130) + Math.floor(rand() * (rising ? 36 : 50));
@@ -1074,9 +1086,18 @@
     fireworks.push({ x, y, age: 0, particles, willow, distant: rising });
   }
 
+  function fireworkAt(index) {
+    const pattern = [3.9, 2.15, 4.6, 1.55, 3.35, 5.2, 2.05, 3.7, 1.8, 4.4];
+    let t = T.fireworkStart;
+    for (let i = 0; i < index; i += 1) {
+      const gap = pattern[i % pattern.length];
+      t += i < 2 ? gap : gap * 0.76;
+    }
+    return t;
+  }
+
   function updateFireworks(dt) {
-    const gap = state.time < 6.2 ? 3.1 : 2.35;
-    while (state.time >= T.fireworkStart + state.fireworkIndex * gap && state.fireworkIndex < 80) {
+    while (state.time >= fireworkAt(state.fireworkIndex) && state.fireworkIndex < 80) {
       const i = state.fireworkIndex;
       spawnFirework(FIREWORK_SPOTS[i % FIREWORK_SPOTS.length], i);
       state.fireworkIndex += 1;
@@ -1342,13 +1363,17 @@
 
   function updateText(time) {
     let ink = 0;
-    for (let i = 0; i < merryLetters.length; i += 1) {
-      const k = reduced ? 1 : clamp((time - (T.textStart + i * T.textStep)) / 0.5, 0, 1);
+    const n = merryLetters.length;
+    const mid = (n - 1) / 2;
+    for (let i = 0; i < n; i += 1) {
+      const dist = mid <= 0 ? 0 : Math.abs(i - mid) / mid;
+      const start = T.textStart + dist * T.textStep;
+      const k = reduced ? 1 : clamp((time - start) / 1.05, 0, 1);
       const e = k * k * (3 - 2 * k);
       if (e > ink) ink = e;
       const st = merryLetters[i].style;
       st.opacity = e.toFixed(3);
-      st.transform = `translateY(${((1 - e) * 10).toFixed(1)}px) scale(${(0.9 + 0.1 * e).toFixed(3)})`;
+      st.transform = `translateY(${((1 - e) * 16).toFixed(1)}px) scale(${(0.94 + 0.06 * e).toFixed(3)})`;
     }
     if (merryEl && glazeFrame) {
       const c = glazeFrame.front;
