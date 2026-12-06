@@ -79,9 +79,10 @@
     return VIEW.R * Math.pow(1 - h, 0.9) * (1 + 0.035 * Math.sin(h * TAU * TIERS));
   }
 
-  // 树与螺旋光带共用这一角速度。釉色仍只跟转角走，但每圈多走 0.4 段，颜色稍快、依然连续。
+  // 树与螺旋光带共用这一角速度。釉色仍只跟转角走；开场相位略提前，好让前十几秒已经是云杉而不是薄荷。
   const SPIN = 0.045;
   const GLAZE_RATE = 1.4;
+  const GLAZE_SHIFT = 0.11;
   const SLICES = 12;
   const SLOTS = 7;
   const SHEEN = 0.046;
@@ -149,16 +150,16 @@
   // OKLab 里走一条能一眼分辨的节庆釉色：常绿 → 香槟金 → 琥珀 → 石榴红 → 暮玫瑰 → 珠光 → 冰鼠尾草。
   // 色相仍然相邻、平滑，但饱和度高到穿过辉光和雪之后仍能读出来。
   const GLAZE_STOPS = [
-    { t: 0.00, lab: [0.700, -0.130, 0.072] },
-    { t: 0.15, lab: [0.735, -0.112, 0.062] },
-    { t: 0.24, lab: [0.770, -0.012, 0.108] },
-    { t: 0.32, lab: [0.800, 0.020, 0.122] },
-    { t: 0.42, lab: [0.730, 0.086, 0.112] },
-    { t: 0.52, lab: [0.640, 0.158, 0.042] },
-    { t: 0.64, lab: [0.710, 0.118, 0.010] },
-    { t: 0.76, lab: [0.820, 0.036, -0.040] },
-    { t: 0.90, lab: [0.745, -0.092, 0.008] },
-    { t: 1.00, lab: [0.700, -0.130, 0.072] },
+    { t: 0.00, lab: [0.560, -0.088, 0.078] },
+    { t: 0.14, lab: [0.600, -0.082, 0.074] },
+    { t: 0.24, lab: [0.740, -0.010, 0.108] },
+    { t: 0.34, lab: [0.820, 0.016, 0.128] },
+    { t: 0.46, lab: [0.740, 0.082, 0.110] },
+    { t: 0.56, lab: [0.640, 0.150, 0.040] },
+    { t: 0.68, lab: [0.700, 0.112, 0.008] },
+    { t: 0.80, lab: [0.820, 0.030, -0.028] },
+    { t: 0.92, lab: [0.660, -0.070, 0.028] },
+    { t: 1.00, lab: [0.560, -0.088, 0.078] },
   ];
 
   const RIBBON_LAB = rgbToOklab(238, 244, 252);
@@ -190,10 +191,14 @@
     return mixLab(climb, pale, eased * 0.36);
   }
 
+  function glazeTurn(rot) {
+    return (rot / TAU) * GLAZE_RATE + GLAZE_SHIFT;
+  }
+
   function glazePhase(worldAngle, rot) {
     let d = worldAngle - (VIEW.yaw + Math.PI / 2);
     d -= Math.round(d / TAU) * TAU;
-    return (rot / TAU) * GLAZE_RATE + Math.sin(d) * SHEEN;
+    return glazeTurn(rot) + Math.sin(d) * SHEEN;
   }
 
   function worldSlice(angle) {
@@ -227,7 +232,7 @@
       glazeFrame.gold[s] = labCss(mixLab(METAL_LAB, jewel, 0.62));
       glazeFrame.pearl[s] = labCss(mixLab(PEARL_LAB, jewel, 0.5));
     }
-    const frontLab = jewelLab((rot / TAU) * GLAZE_RATE);
+    const frontLab = jewelLab(glazeTurn(rot));
     const front = oklabToRgb(frontLab[0], frontLab[1], frontLab[2]);
     glazeFrame.front[0] = front[0];
     glazeFrame.front[1] = front[1];
@@ -256,9 +261,9 @@
       return `rgb(${r},${gc},${b})`;
     };
     const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grd.addColorStop(0, mix(0.34));
-    grd.addColorStop(0.16, mix(0.78));
-    grd.addColorStop(0.46, mix(0.96));
+    grd.addColorStop(0, mix(0.5));
+    grd.addColorStop(0.18, mix(0.88));
+    grd.addColorStop(0.5, mix(1));
     grd.addColorStop(1, mix(1));
     g.fillStyle = grd;
     g.fillRect(0, 0, 128, 128);
@@ -452,11 +457,13 @@
       const count = 22 + layerIdx * 9;
       for (let i = 0; i < count; i += 1) {
         forest.push({
-          x: ((i + (rand() - 0.5) * 0.7) / count) * m.w,
-          h: m.h * (0.09 + rand() * (0.13 - layerIdx * 0.026)),
-          w: m.w * (0.016 + rand() * 0.018),
+          x: ((i + (rand() - 0.5) * 0.85) / count) * m.w,
+          h: m.h * (0.07 + rand() * (0.16 - layerIdx * 0.03)),
+          w: m.w * (0.012 + rand() * 0.026),
           layer: layerIdx,
-          tiers: 4 + Math.floor(rand() * 3),
+          tiers: 3 + Math.floor(rand() * 4),
+          lean: (rand() - 0.5) * 0.55,
+          shade: 0.55 + rand() * 0.7,
         });
       }
     }
@@ -555,36 +562,39 @@
     ctx.restore();
   }
 
-  function pinePath(x, baseY, w, h, tiers) {
+  function pinePath(x, baseY, w, h, tiers, lean) {
+    const tip = x + w * lean;
     ctx.beginPath();
-    ctx.moveTo(x, baseY - h);
+    ctx.moveTo(tip, baseY - h);
     for (let k = 1; k <= tiers; k += 1) {
       const f = k / tiers;
-      const half = w * (0.22 + 0.78 * f);
+      const half = w * (0.18 + 0.82 * f);
       const y = baseY - h + h * f;
-      ctx.lineTo(x - half * 0.62, y - h * 0.045);
-      ctx.lineTo(x - half, y);
+      const cx = x + (tip - x) * (1 - f);
+      ctx.lineTo(cx - half * 0.55, y - h * 0.04);
+      ctx.lineTo(cx - half, y);
     }
-    ctx.lineTo(x + w, baseY);
+    ctx.lineTo(x + w * 0.35, baseY);
     for (let k = tiers; k >= 1; k -= 1) {
       const f = k / tiers;
-      const half = w * (0.22 + 0.78 * f);
+      const half = w * (0.18 + 0.82 * f);
       const y = baseY - h + h * f;
-      ctx.lineTo(x + half, y);
-      ctx.lineTo(x + half * 0.62, y - h * 0.045);
+      const cx = x + (tip - x) * (1 - f);
+      ctx.lineTo(cx + half, y);
+      ctx.lineTo(cx + half * 0.55, y - h * 0.04);
     }
     ctx.closePath();
   }
 
   function drawForest() {
     ctx.save();
-    const fills = ['#061523', '#040f1b', '#030a13'];
     for (let layerIdx = 0; layerIdx < 3; layerIdx += 1) {
       const baseY = m.horizon + layerIdx * m.h * 0.014;
-      ctx.fillStyle = fills[layerIdx];
       for (const t of forest) {
         if (t.layer !== layerIdx) continue;
-        pinePath(t.x, baseY, t.w, t.h, t.tiers);
+        const s = Math.round(4 + t.shade * (7 - layerIdx));
+        ctx.fillStyle = `rgb(${s},${s + 6 + layerIdx},${s + 12})`;
+        pinePath(t.x, baseY, t.w, t.h, t.tiers, t.lean);
         ctx.fill();
       }
     }
@@ -884,21 +894,26 @@
     l.lineJoin = 'round';
 
     if (progress > 0) {
-      // 画完后线条自下而上收拢，只留顶部一段
+      // 光尘拖尾：靠近光点更亮，远处只剩细碎的暖色，不再是一条白线
       const tail = smoothstep(T.traceEnd - 0.3, T.traceEnd + 0.5, time) * 0.86;
       if (progress > tail) {
-        l.strokeStyle = '#eef6ff';
-        l.lineWidth = Math.max(1.1, m.treeUnit * 0.0024);
-        l.globalAlpha = 0.7 * fade;
-        l.beginPath();
-        for (let i = 0; i <= 260; i += 1) {
-          const t = tail + (i / 260) * (progress - tail);
+        const c = glazeFrame.front;
+        const dust = `rgb(${(c[0] * 0.45 + 255 * 0.55) | 0},${(c[1] * 0.4 + 244 * 0.6) | 0},${(c[2] * 0.28 + 220 * 0.72) | 0})`;
+        const stamp = glazeFrame.tint || glow;
+        for (let i = 0; i <= 150; i += 1) {
+          const t = tail + (i / 150) * (progress - tail);
+          const along = (t - tail) / Math.max(1e-4, progress - tail);
           const q = tracer(t);
           const p = project(q.x, q.u, q.z);
-          if (i === 0) l.moveTo(p.sx, p.sy);
-          else l.lineTo(p.sx, p.sy);
+          const s = m.treeUnit * (0.012 + along * 0.02) * p.persp;
+          l.globalAlpha = fade * (0.04 + 0.22 * along * along) * (0.4 + 0.6 * p.depth);
+          if (stamp) l.drawImage(stamp, p.sx - s / 2, p.sy - s / 2, s, s);
+          l.globalAlpha = fade * 0.16 * along;
+          l.fillStyle = dust;
+          l.beginPath();
+          l.arc(p.sx, p.sy, Math.max(0.6, s * 0.18), 0, TAU);
+          l.fill();
         }
-        l.stroke();
       }
     }
 
@@ -912,7 +927,7 @@
       const q = tracer(s.t);
       const p = project(q.x + s.ox + s.vx * age, q.u + s.oy + s.vy * age, q.z + s.oz);
       const tw = 0.6 + 0.4 * Math.sin(time * 9 + s.phase);
-      l.globalAlpha = s.alpha * (1 - k) * fade * tw;
+      l.globalAlpha = s.alpha * 0.45 * (1 - k) * fade * tw;
       const ang = 0.8 + s.t * TAU * 4.6;
       l.fillStyle = glazeFrame.body[worldSlice(ang) * SLOTS + s.ci];
       const size = s.size * (m.treeUnit / 620);
@@ -929,27 +944,15 @@
     const oy = center.sy + (hp.sy - center.sy) * blend;
     const orbAlpha = orbIn * (1 - smoothstep(T.traceEnd, T.traceEnd + 0.55, time));
     if (orbAlpha > 0.01 && glow) {
-      // 停在地平线上时把光晕收一档，沿螺旋走时恢复，好让树顶星仍是全片最亮的一下
       const rest = 1 - blend;
-      const pulse = 0.92 + 0.08 * Math.sin(time * 5);
-      const s = m.treeUnit * (0.56 - 0.2 * rest) * pulse;
-      l.globalAlpha = orbAlpha * (0.75 - 0.34 * rest);
-      l.drawImage(glow, ox - s / 2, oy - s / 2, s, s);
-      const core = m.treeUnit * (0.17 - 0.045 * rest);
-      l.globalAlpha = orbAlpha * (1 - 0.22 * rest);
-      l.drawImage(glow, ox - core / 2, oy - core / 2, core, core);
-
-      // 横向镜头光晕：地平线停留时更短、更淡
-      const len = m.treeUnit * (0.78 - 0.48 * rest);
-      const streakA = (0.85 - 0.52 * rest).toFixed(3);
-      const streak = l.createLinearGradient(ox - len, 0, ox + len, 0);
-      streak.addColorStop(0, 'rgba(170, 210, 255, 0)');
-      streak.addColorStop(0.5, `rgba(220, 238, 255, ${streakA})`);
-      streak.addColorStop(1, 'rgba(170, 210, 255, 0)');
-      l.fillStyle = streak;
-      l.globalAlpha = orbAlpha * (0.7 - 0.46 * rest);
-      const thick = 2.8 - 1.1 * rest;
-      l.fillRect(ox - len, oy - thick / 2, len * 2, thick);
+      const pulse = 0.94 + 0.06 * Math.sin(time * 3.2);
+      const stamp = glazeFrame.tint || glow;
+      const s = m.treeUnit * (0.22 - 0.06 * rest) * pulse;
+      l.globalAlpha = orbAlpha * (0.55 - 0.18 * rest);
+      l.drawImage(stamp, ox - s / 2, oy - s / 2, s, s);
+      const core = m.treeUnit * (0.07 - 0.015 * rest);
+      l.globalAlpha = orbAlpha * 0.9;
+      l.drawImage(glowWhite || glow, ox - core / 2, oy - core / 2, core, core);
     }
     l.restore();
   }
@@ -1013,62 +1016,81 @@
     l.restore();
   }
 
-  // ── 烟花 ──
+  // ── 烟花：更少、更远，落在画面右侧，颜色跟着当前釉色 ──
   const FIREWORK_SPOTS = [
-    [0.72, 0.22], [0.88, 0.28], [0.6, 0.14], [0.24, 0.2],
-    [0.9, 0.16], [0.17, 0.3], [0.78, 0.34], [0.66, 0.25],
+    [0.74, 0.14], [0.86, 0.2], [0.64, 0.11], [0.8, 0.26], [0.7, 0.18], [0.9, 0.15],
   ];
-  const FIREWORK_PALETTES = [
-    ['#e8f3ff', '#b4d6ff', '#7fb2ff'],
-    ['#ffe9b0', '#ffc866', '#f09a3c'],
-    ['#eadfff', '#b994ff', '#8460f0'],
-    ['#dffff1', '#86ecc2', '#3fcf9c'],
-  ];
+
+  function cssRgb(rgb) {
+    return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+  }
+
+  function fireworkPalette() {
+    const c = glazeFrame ? glazeFrame.front : [232, 206, 150];
+    const lift = (k, bias) => [
+      Math.min(255, (c[0] * k + bias) | 0),
+      Math.min(255, (c[1] * k + bias * 0.85) | 0),
+      Math.min(255, (c[2] * k + bias * 0.55) | 0),
+    ];
+    return [cssRgb(c), cssRgb(lift(0.45, 150)), cssRgb(lift(0.62, 28)), cssRgb(lift(0.3, 210))];
+  }
 
   function spawnFirework(spot, index) {
     const rand = mulberry32(9000 + index * 131);
-    const palette = FIREWORK_PALETTES[index % FIREWORK_PALETTES.length];
+    const palette = fireworkPalette();
+    const kind = index % 4;
+    const rising = state.time < 6.2;
     const x = spot[0] * m.w;
     const y = spot[1] * m.h;
-    const count = 260 + Math.floor(rand() * 90);
-    const speed = m.unit * (0.36 + rand() * 0.15);
+    const count = (rising ? 78 : 130) + Math.floor(rand() * (rising ? 36 : 50));
+    const speed = m.unit * (rising ? 0.15 : 0.2) * (0.82 + rand() * 0.28);
+    const willow = kind === 2;
     const particles = [];
     for (let i = 0; i < count; i += 1) {
-      const a = (i / count) * TAU + (rand() - 0.5) * 0.07;
-      const v = speed * (0.4 + rand() * 0.68);
+      let a;
+      let v;
+      if (kind === 1) {
+        a = (i / count) * TAU;
+        v = speed * (0.9 + rand() * 0.12);
+      } else if (kind === 3) {
+        a = -Math.PI / 2 + (rand() - 0.5) * 1.35;
+        v = speed * (0.65 + rand() * 0.45);
+      } else {
+        a = rand() * TAU;
+        v = speed * (willow ? 0.28 + rand() * 0.45 : 0.4 + rand() * 0.6);
+      }
       particles.push({
         x, y,
         vx: Math.cos(a) * v,
         vy: Math.sin(a) * v,
-        life: 2.0 + rand() * 1.4,
+        life: (willow ? 2.6 : 1.7) + rand() * 1.1,
         maxLife: 0,
         color: palette[Math.floor(rand() * palette.length)],
-        r: 0.9 + rand() * 1.4,
-        spark: rand() > 0.55,
+        r: (rising ? 0.55 : 0.7) + rand() * 0.7,
+        spark: rand() > 0.72,
       });
     }
     for (const p of particles) p.maxLife = p.life;
-    fireworks.push({ x, y, age: 0, particles, palette });
+    fireworks.push({ x, y, age: 0, particles, willow, distant: rising });
   }
 
   function updateFireworks(dt) {
-    while (state.time >= T.fireworkStart + state.fireworkIndex * 1.35 && state.fireworkIndex < 400) {
+    const gap = state.time < 6.2 ? 3.1 : 2.35;
+    while (state.time >= T.fireworkStart + state.fireworkIndex * gap && state.fireworkIndex < 80) {
       const i = state.fireworkIndex;
       spawnFirework(FIREWORK_SPOTS[i % FIREWORK_SPOTS.length], i);
-      if (i % 2 === 0) {
-        spawnFirework(FIREWORK_SPOTS[(i + 3) % FIREWORK_SPOTS.length], i + 500);
-      }
       state.fireworkIndex += 1;
     }
     for (let i = fireworks.length - 1; i >= 0; i -= 1) {
       const f = fireworks[i];
       f.age += dt;
-      const damp = Math.exp(-1.25 * dt);
+      const damp = Math.exp(-1.15 * dt);
+      const grav = m.unit * (f.willow ? 0.1 : 0.035) * dt;
       for (const p of f.particles) {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.vx *= damp;
-        p.vy = p.vy * damp + m.unit * 0.05 * dt;
+        p.vy = p.vy * damp + grav;
         p.life -= dt;
       }
       if (f.particles.every((p) => p.life <= 0)) fireworks.splice(i, 1);
@@ -1081,11 +1103,12 @@
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     for (const f of fireworks) {
-      if (f.age < 0.7) {
-        const a = 1 - f.age / 0.7;
-        const s = m.unit * (0.26 + f.age * 0.8);
-        ctx.globalAlpha = a * 0.85;
-        if (glow) ctx.drawImage(glow, f.x - s / 2, f.y - s / 2, s, s);
+      if (f.age < 0.55) {
+        const a = 1 - f.age / 0.55;
+        const s = m.unit * (f.distant ? 0.12 : 0.16) * (1 + f.age);
+        ctx.globalAlpha = a * 0.45;
+        const stamp = glazeFrame && glazeFrame.tint ? glazeFrame.tint : glow;
+        if (stamp) ctx.drawImage(stamp, f.x - s / 2, f.y - s / 2, s, s);
       }
       for (const p of f.particles) {
         if (p.life <= 0) continue;
@@ -1093,7 +1116,7 @@
         const fade = a * (0.3 + 0.7 * a);
         ctx.strokeStyle = p.color;
         ctx.lineWidth = Math.max(0.8, p.r * 0.7);
-        ctx.globalAlpha = fade * 0.9;
+        ctx.globalAlpha = fade * (f.distant ? 0.62 : 0.78);
         ctx.beginPath();
         ctx.moveTo(p.x - p.vx * 0.2, p.y - p.vy * 0.2);
         ctx.lineTo(p.x, p.y);
@@ -1132,6 +1155,43 @@
     ctx.restore();
   }
 
+  // 树在水面上的一层短倒影，按条带错开，像轻轻的涟漪
+  function drawTreeReflection(time) {
+    const reveal = reduced ? 1 : smoothstep(1.6, 4.4, time);
+    if (reveal <= 0.02) return;
+    const top = project(0, 1.02, 0);
+    const base = project(0, 0.0, 0);
+    const span = base.sy - top.sy;
+    if (span < 20) return;
+    const half = m.treeUnit * 0.7;
+    const x = m.cx - half;
+    const srcX = x * dpr;
+    const srcW = half * 2 * dpr;
+    const srcY = top.sy * dpr;
+    const srcH = span * dpr;
+    const refH = Math.min(span * 0.32, m.h * 0.14);
+    const refTop = base.sy + m.h * 0.012;
+    const strips = 16;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, m.horizon, m.w, m.h - m.horizon);
+    ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < strips; i += 1) {
+      const t0 = i / strips;
+      const t1 = (i + 1) / strips;
+      const sy = srcY + srcH * t0;
+      const sh = srcH * (t1 - t0) + 1;
+      const dy = refTop + refH * (1 - t1);
+      const dh = refH / strips + 0.6;
+      const ripple = Math.sin(time * 0.85 + i * 0.72) * (1.2 + (1 - t0) * 3.5);
+      const fade = (1 - t0) * (1 - t0);
+      ctx.globalAlpha = reveal * 0.22 * fade;
+      ctx.drawImage(layer, srcX, sy, srcW, sh, x + ripple, dy, half * 2, dh);
+    }
+    ctx.restore();
+  }
+
   function draw(time) {
     if (!m) return;
     updateGlaze(time);
@@ -1152,6 +1212,7 @@
     drawTracer(time);
     drawStar(time);
     composite();
+    drawTreeReflection(time);
     updateText(time);
     drawSnow(time);
   }
@@ -1289,13 +1350,23 @@
       st.opacity = e.toFixed(3);
       st.transform = `translateY(${((1 - e) * 10).toFixed(1)}px) scale(${(0.9 + 0.1 * e).toFixed(3)})`;
     }
-    if (merryEl) merryEl.style.setProperty('--ink', ink.toFixed(3));
+    if (merryEl && glazeFrame) {
+      const c = glazeFrame.front;
+      const sheen = [
+        Math.min(255, (c[0] * 0.62 + 248 * 0.38) | 0),
+        Math.min(255, (c[1] * 0.48 + 236 * 0.52) | 0),
+        Math.min(255, (c[2] * 0.32 + 214 * 0.68) | 0),
+      ];
+      merryEl.style.setProperty('--ink', ink.toFixed(3));
+      merryEl.style.setProperty('--sheen', `rgb(${sheen[0]},${sheen[1]},${sheen[2]})`);
+    }
   }
 
   // ── 主循环 ──
   function update(dt) {
     if (quality.frozen) return;
     state.time += reduced ? dt * 0.25 : dt;
+    if (m) updateGlaze(state.time);
     updateFireworks(dt);
 
     // 自适应：帧时间过长时降低绘制密度
