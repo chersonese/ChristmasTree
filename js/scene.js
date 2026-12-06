@@ -1033,10 +1033,6 @@
     [0.74, 0.14], [0.86, 0.2], [0.64, 0.11], [0.8, 0.26], [0.7, 0.18], [0.9, 0.15],
   ];
 
-  function cssRgb(rgb) {
-    return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
-  }
-
   function fireworkPalette() {
     const c = glazeFrame ? glazeFrame.front : [232, 206, 150];
     const lift = (k, bias) => [
@@ -1044,46 +1040,43 @@
       Math.min(255, (c[1] * k + bias * 0.85) | 0),
       Math.min(255, (c[2] * k + bias * 0.55) | 0),
     ];
-    return [cssRgb(c), cssRgb(lift(0.45, 150)), cssRgb(lift(0.62, 28)), cssRgb(lift(0.3, 210))];
+    return [c, lift(0.55, 120), lift(0.7, 40), lift(0.35, 188)];
   }
 
   function spawnFirework(spot, index) {
     const rand = mulberry32(9000 + index * 131);
     const palette = fireworkPalette();
-    const kind = index % 4;
     const rising = state.time < T.traceEnd + 0.35;
+    // 偶数是牡丹：花心填满、外缘参差。奇数是菊花：更长的丝，随后被重力拉下去。
+    const chrys = index % 2 === 1;
+    const rays = rising ? 22 : (chrys ? 36 : 46);
+    const speed = m.unit * (rising ? 0.15 : chrys ? 0.27 : 0.21) * (0.88 + rand() * 0.16);
     const x = spot[0] * m.w;
     const y = spot[1] * m.h;
-    const count = (rising ? 78 : 130) + Math.floor(rand() * (rising ? 36 : 50));
-    const speed = m.unit * (rising ? 0.15 : 0.2) * (0.82 + rand() * 0.28);
-    const willow = kind === 2;
     const particles = [];
-    for (let i = 0; i < count; i += 1) {
-      let a;
-      let v;
-      if (kind === 1) {
-        a = (i / count) * TAU;
-        v = speed * (0.9 + rand() * 0.12);
-      } else if (kind === 3) {
-        a = -Math.PI / 2 + (rand() - 0.5) * 1.35;
-        v = speed * (0.65 + rand() * 0.45);
-      } else {
-        a = rand() * TAU;
-        v = speed * (willow ? 0.28 + rand() * 0.45 : 0.4 + rand() * 0.6);
+    const spin = rand() * TAU;
+    for (let ray = 0; ray < rays; ray += 1) {
+      const a = spin + (ray / rays) * TAU + (rand() - 0.5) * (chrys ? 0.11 : 0.2);
+      const sparks = chrys ? 2 + (rand() > 0.45 ? 1 : 0) : 4;
+      for (let k = 0; k < sparks; k += 1) {
+        const shell = chrys
+          ? 0.62 + rand() * 0.38
+          : 0.18 + Math.pow(rand(), 0.62) * 0.82;
+        const v = speed * shell * (rand() > 0.86 ? 1.16 : 1);
+        const life = (rising ? 1.5 : 2.15) + rand() * 0.4;
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * v,
+          vy: Math.sin(a) * v,
+          life,
+          maxLife: life,
+          rgb: palette[Math.floor(rand() * palette.length)],
+          cover: chrys ? 0.58 + rand() * 0.22 : 0.42 + rand() * 0.22,
+          glitter: shell > 0.78,
+        });
       }
-      particles.push({
-        x, y,
-        vx: Math.cos(a) * v,
-        vy: Math.sin(a) * v,
-        life: (willow ? 2.6 : 1.7) + rand() * 1.1,
-        maxLife: 0,
-        color: palette[Math.floor(rand() * palette.length)],
-        r: (rising ? 0.55 : 0.7) + rand() * 0.7,
-        spark: rand() > 0.72,
-      });
     }
-    for (const p of particles) p.maxLife = p.life;
-    fireworks.push({ x, y, age: 0, particles, willow, distant: rising });
+    fireworks.push({ x, y, age: 0, particles, distant: rising });
   }
 
   function fireworkAt(index) {
@@ -1105,8 +1098,8 @@
     for (let i = fireworks.length - 1; i >= 0; i -= 1) {
       const f = fireworks[i];
       f.age += dt;
-      const damp = Math.exp(-1.15 * dt);
-      const grav = m.unit * (f.willow ? 0.1 : 0.035) * dt;
+      const damp = Math.exp(-0.5 * dt);
+      const grav = m.unit * 0.085 * dt;
       for (const p of f.particles) {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -1123,35 +1116,45 @@
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
+    const stamp = glazeFrame && glazeFrame.tint ? glazeFrame.tint : glow;
     for (const f of fireworks) {
-      if (f.age < 0.55) {
-        const a = 1 - f.age / 0.55;
-        const s = m.unit * (f.distant ? 0.12 : 0.16) * (1 + f.age);
-        ctx.globalAlpha = a * 0.45;
-        const stamp = glazeFrame && glazeFrame.tint ? glazeFrame.tint : glow;
+      if (f.age < 1.05) {
+        const a = 1 - f.age / 1.05;
+        const s = m.unit * (f.distant ? 0.1 : 0.16) * (0.7 + f.age * 1.1);
+        ctx.globalAlpha = a * 0.8;
         if (stamp) ctx.drawImage(stamp, f.x - s / 2, f.y - s / 2, s, s);
+        ctx.globalAlpha = a * 0.9;
+        ctx.fillStyle = '#fff8ee';
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, (f.distant ? 1.3 : 2.1) * (0.45 + a), 0, TAU);
+        ctx.fill();
       }
       for (const p of f.particles) {
         if (p.life <= 0) continue;
-        const a = clamp(p.life / p.maxLife, 0, 1);
-        const fade = a * (0.3 + 0.7 * a);
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = Math.max(0.8, p.r * 0.7);
-        ctx.globalAlpha = fade * (f.distant ? 0.62 : 0.78);
+        const lifeK = clamp(p.life / p.maxLife, 0, 1);
+        const speed = Math.hypot(p.vx, p.vy) || 1;
+        const dx = p.x - f.x;
+        const dy = p.y - f.y;
+        const dist = Math.hypot(dx, dy);
+        const len = Math.min(dist * p.cover, speed * 0.42);
+        const x0 = p.x - (p.vx / speed) * len;
+        const y0 = p.y - (p.vy / speed) * len;
+        const tw = p.glitter && f.age > 1.05 ? 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(f.age * 14 + p.x * 0.7)) : 1;
+        const alpha = lifeK * tw * (f.distant ? 0.7 : 0.92);
+        const [r, g, b] = p.rgb;
+        const grad = ctx.createLinearGradient(x0, y0, p.x, p.y);
+        grad.addColorStop(0, `rgba(${r},${g},${b},0)`);
+        grad.addColorStop(0.5, `rgba(${r},${g},${b},${(alpha * 0.75).toFixed(3)})`);
+        grad.addColorStop(1, lifeK > 0.62
+          ? `rgba(255,248,236,${alpha.toFixed(3)})`
+          : `rgba(${r},${g},${b},${alpha.toFixed(3)})`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = f.distant ? 1.05 : 1.45;
+        ctx.globalAlpha = 1;
         ctx.beginPath();
-        ctx.moveTo(p.x - p.vx * 0.2, p.y - p.vy * 0.2);
+        ctx.moveTo(x0, y0);
         ctx.lineTo(p.x, p.y);
         ctx.stroke();
-        ctx.globalAlpha = fade * 0.85;
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, TAU);
-        ctx.fill();
-        if (p.spark && glow) {
-          const s = p.r * 7;
-          ctx.globalAlpha = fade * 0.55;
-          ctx.drawImage(glow, p.x - s / 2, p.y - s / 2, s, s);
-        }
       }
     }
     ctx.restore();
