@@ -1,8 +1,8 @@
-(() => {
+(function christmasScene(canvas, snapshot) {
   'use strict';
 
   const TAU = Math.PI * 2;
-  const canvas = document.getElementById('scene');
+  canvas ??= document.getElementById('scene');
   const ctx = canvas.getContext('2d', { alpha: false });
   const layer = document.createElement('canvas');
   const lctx = layer.getContext('2d');
@@ -488,10 +488,8 @@
     });
   }
 
-  function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+  function resize(w = window.innerWidth, h = window.innerHeight, scale = window.devicePixelRatio || 1) {
+    dpr = Math.min(scale, 2);
     m = computeMetrics(w, h);
     canvas.width = Math.floor(w * dpr);
     layer.width = Math.floor(m.strip * dpr);
@@ -1331,7 +1329,7 @@
       spark(rand() * TAU, 0.66 * Math.sqrt(rand()), 0);
     }
     const flower = {
-      spot, start, manual, age: state.time - start, particles,
+      spot, index, start, manual, age: state.time - start, particles,
       left: index % 2 === 1, reflection: palette[1],
     };
     placeFirework(flower);
@@ -1538,7 +1536,7 @@
     drawWish(time - wishAt);
     composite();
     drawTreeReflection(time);
-    updateText(time);
+    if (!snapshot) updateText(time);
     drawSnow(time);
   }
 
@@ -1599,6 +1597,7 @@
   const greeting = document.getElementById('greeting');
 
   function updateText(time) {
+    document.body.classList.toggle('signed', reduced || time >= T.textEnd);
     if (!reduced && time < T.textStart) return;
     if (reduced || time >= T.textEnd) {
       if (greeting.hasAttribute('mask')) greeting.removeAttribute('mask');
@@ -1872,10 +1871,10 @@
       if (e.detail) e.target.closest('button')?.blur();
     });
     document.addEventListener('keydown', e => {
-      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (document.querySelector('dialog[open]') || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === ' ' && e.target.closest('button')) return;
       const key = e.key.toLowerCase();
-      const id = { ' ': 'play', r: 'replay', m: 'sound', c: 'clean', f: 'full' }[key];
+      const id = { ' ': 'play', r: 'replay', g: 'compose', m: 'sound', c: 'clean', f: 'full' }[key];
       if (!id) return;
       e.preventDefault();
       showPlayer();
@@ -1945,6 +1944,19 @@
     glow = makeGlow();
     glowWhite = makeLightGlow();
     glowGold = makeLightGlow(true);
+    // 导出用独立画布重建场景，不改变播放中的尺寸、画质和交互状态。
+    if (snapshot) {
+      resize(snapshot.width / 2, snapshot.height / 2, 2);
+      state.time = snapshot.time;
+      input.spin = snapshot.spin;
+      wishAt = snapshot.wish;
+      updateGlaze(state.time);
+      for (const f of snapshot.flowers) spawnFirework(f.spot, f.index, f.start, f.manual);
+      nextFirework = Infinity;
+      updateFireworks();
+      draw(state.time);
+      return;
+    }
     initCodePanel();
     resize();
     // 烟花按绝对时间采样。定格预览时仅计算可能还亮着的几朵。
@@ -1962,6 +1974,20 @@
       return;
     }
     initPlayer();
+    initCards(() => {
+      const resume = !paused;
+      setPaused(true);
+      const early = !reduced && state.time < T.textEnd;
+      const frame = {
+        time: early ? 14 : state.time,
+        wish: wishAt, spin: input.spin,
+        flowers: early ? [{ spot: FIREWORK_SPOTS[1], index: 1, start: 12.9 }] : fireworks.slice(),
+      };
+      return {
+        render: (target, width, height) => christmasScene(target, { ...frame, width, height }),
+        finish: () => { if (resume) setPaused(false); },
+      };
+    });
     window.addEventListener('resize', () => {
       resize();
       if (paused) draw(state.time);

@@ -6,6 +6,16 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#040b16" />
     <meta name="description" content="用代码生成的粒子圣诞树、极光雪夜与烟花" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:title" content="Merry Christmas · 送你一棵会发光的圣诞树" />
+    <meta property="og:description" content="点亮树顶的星，许个愿。在极光和烟花下，写一张专属圣诞贺卡。" />
+    <meta property="og:image" content="https://raw.githubusercontent.com/chersonese/ChristmasTree/main/preview.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="金色粒子圣诞树与极光下的烟花" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://raw.githubusercontent.com/chersonese/ChristmasTree/main/preview.jpg" />
     <title>Merry Christmas · 粒子圣诞树</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.86em' font-size='86'%3E✦%3C/text%3E%3C/svg%3E" />
     <link rel="stylesheet" href="css/style.css" />
@@ -86,11 +96,39 @@
       <button id="clean" aria-label="纯净模式" aria-pressed="false" title="纯净模式 (C)">
         <svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/><path class="alt" d="M3 5h18v14H3Z"/></svg>
       </button>
+      <button id="compose" aria-haspopup="dialog" aria-label="制作贺卡" title="制作贺卡 (G)">
+        <svg viewBox="0 0 24 24"><path d="M3 5h18v14H3Z M3 6l9 7 9-7"/></svg>
+      </button>
       <button id="full" aria-label="全屏" aria-pressed="false" title="全屏 (F)">
         <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/><path class="alt" d="M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5"/></svg>
       </button>
     </div>
     <div id="hint" role="status"></div>
+    <div id="dedication" aria-live="polite"></div>
+    <dialog id="studio" aria-labelledby="cardTitle">
+      <form method="dialog">
+        <header><h2 id="cardTitle">圣诞贺卡</h2><button type="button" id="dismiss" aria-label="关闭" class="close">×</button></header>
+        <div class="proof"><canvas id="proof" aria-label="贺卡预览"></canvas></div>
+        <section>
+          <label>送给<input id="recipient" maxlength="16" placeholder="收件人名字（选填）" autocomplete="off"></label>
+          <label>祝福<input id="message" maxlength="32" placeholder="愿你的每一个冬天，都有光。" autocomplete="off"></label>
+          <label>图片尺寸<select id="format">
+            <option value="landscape">横屏 · 1920 × 1080</option>
+            <option value="portrait">竖版贺卡 · 1440 × 1920</option>
+            <option value="wallpaper">手机壁纸 · 1440 × 2560</option>
+          </select></label>
+          <label id="siteField" hidden>已部署的网页地址<input id="site" type="url" placeholder="https://…" autocomplete="off"></label>
+          <p id="feedback" role="status"></p>
+          <div class="actions">
+            <button type="button" id="copyLink">复制链接</button>
+            <button type="button" id="saveImage">保存 PNG</button>
+          </div>
+          <input id="linkFallback" readonly hidden aria-label="手动复制链接">
+          <button value="apply" class="apply" formnovalidate>应用到网页</button>
+        </section>
+      </form>
+    </dialog>
+    <script src="js/card.js"></script>
     <script src="js/scene.js"></script>
   </body>
 </html>

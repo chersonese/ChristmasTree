@@ -22,7 +22,7 @@ body {
   background: var(--bg);
 }
 
-canvas {
+#scene {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -248,4 +248,67 @@ body.clean .code-panel { animation: none; opacity: 0; }
 .player[hidden] { display:none; }
 .paused .code-panel { animation-play-state:paused; }
 .paused #codeLines { transition:none; }
-canvas:active { cursor: grabbing; }
+#scene:active { cursor: grabbing; }
+
+/* 贺卡编辑与落款 */
+#dedication {
+  position: fixed;
+  inset: 93% 0 auto;
+  text-align: center;
+  z-index: 4;
+  pointer-events: none;
+  color: #f8deb0;
+  font: min(2.1vh, 3.8vw) / 1.35 Georgia, serif;
+  text-shadow: 0 1px 6px #000;
+  opacity: 0;
+  transition: opacity 1s;
+}
+.signed #dedication { opacity: 1; }
+#dedication span { display: block; width: fit-content; margin: auto; white-space: pre; }
+body.personal .merry { top: 87%; width: min(32vw, 49vh, 525px); }
+@media (max-aspect-ratio:1/1) {
+  body.personal .merry { width:min(72vw, 42vh); top:85.5%; }
+  #dedication { top:91%; font-size:min(1.9vh, 3.6vw); }
+}
+body.personal .player { top:calc(10px + env(safe-area-inset-top)); bottom:auto; }
+body.personal #hint { display:none; }
+#studio {
+  width: min(840px, 94vw);
+  max-height: 92dvh;
+  padding: clamp(16px,3vw,30px);
+  color: #fff1d9;
+  background: linear-gradient(140deg,#10273b,#061221 60%);
+  border: 1px solid #f6d59745;
+  border-radius: 22px;
+  box-shadow: 0 20px 85px #0009;
+  font: 14px/1.5 system-ui,sans-serif;
+}
+#studio::backdrop { background:#010713b8; backdrop-filter:blur(7px); }
+#studio form { display:grid; grid-template-columns:1.35fr 1fr; gap:18px 26px; }
+#studio header, #studio .actions { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+#studio header { grid-column:1/-1; }
+#studio h2 { margin:0; font-size:20px; font-weight:500; letter-spacing:.13em; }
+#studio .proof { display:grid; place-items:center; background:#030b16; border-radius:12px; overflow:hidden; min-width:0; }
+#proof { display:block; max-width:100%; max-height:min(51dvh,410px); }
+#studio section { display:grid; align-content:center; gap:12px; min-width:0; }
+#studio label { color:#cedbe4; font-size:13px; }
+#studio :is(button, input, select) {
+  font:inherit; font-size:14px; color:inherit;
+  border:1px solid #d8e5ff30; border-radius:10px;
+  padding:10px 12px; background:#ffffff08;
+}
+#studio :is(input,select) { width:100%; margin-top:5px; color:#fff6e7; }
+#studio select option { background:#10273b; }
+#studio button { cursor:pointer; flex:1; }
+#studio button:hover { border-color:#f9dfa2; }
+#studio .close { font-size:23px; line-height:1; padding:6px; flex:none; background:none; border:none; }
+#studio #saveImage { background:#f2d6a0; color:#091527; }
+#studio .apply { color:#f6d69b; border:none; background:none; }
+#studio p { margin:0; color:#a9c0d3; font-size:12px; }
+@media (max-width:700px) {
+  #studio form { grid-template-columns:100%; gap:10px; }
+  #proof { max-height:26dvh; }
+  #studio :is(input,select) { font-size:16px; }
+  #studio section { gap:8px; }
+}
+@media (prefers-reduced-motion:reduce) { #dedication { transition:none; } }
