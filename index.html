@@ -11,18 +11,65 @@
     <link rel="stylesheet" href="css/style.css" />
   </head>
   <body>
-    <canvas id="scene" role="img" aria-label="深蓝极光雪夜中，一颗光球沿螺旋升到树顶并化作树顶的星，光尘沉成螺旋灯带，随后问候浮现。树随自转缓缓换上常绿、香槟金、琥珀与珠光。"></canvas>
+    <canvas id="scene" role="img" aria-label="深蓝极光雪夜中，一颗光球螺旋升起，化作树顶的星。金色灯带沿树身亮起，湖面浮现手写的 Merry Christmas，烟花在远处绽放。"></canvas>
 
     <div class="code-panel" aria-hidden="true">
       <div class="code-head">
         <span class="code-dots"><i></i><i></i><i></i></span>
-        <span class="code-tab active">christmas.js</span>
+        <span class="code-tab active">scene.js</span>
         <span class="code-tab">index.html</span>
       </div>
       <div class="code-body"><pre id="codeLines"></pre></div>
     </div>
 
-    <div class="merry" id="merry" aria-hidden="true"></div>
+    <svg class="merry" id="merry" viewBox="0 0 680 190" aria-hidden="true">
+      <defs>
+        <linearGradient id="ivory" x2="0.2" y2="1">
+          <stop stop-color="#fff8ea"/>
+          <stop offset=".63" stop-color="#f6eddc"/>
+          <stop offset="1" stop-color="#f2d49a"/>
+        </linearGradient>
+        <!-- 按 Pinyon Script 连笔走向描出遮罩，字形仍由完整的一行文字渲染。 -->
+        <mask id="scriptMask" maskUnits="userSpaceOnUse" x="0" y="0" width="680" height="150">
+          <path id="pen" fill="none" stroke="white" stroke-width="14" stroke-linecap="round"
+            stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1"
+            d="M34 91 C23 103 46 104 68 82 S110 36 123 28 Q87 69 78 99
+               Q129 45 153 28 Q117 65 100 95 Q101 105 125 88
+               C170 68 148 54 128 84 Q114 110 149 92 Q160 84 170 62
+               Q159 68 184 73 C153 94 161 113 188 86 Q197 78 203 62
+               Q191 68 217 73 C186 96 196 110 220 88 L244 66
+               Q202 111 237 96 Q252 89 266 66 C241 98 216 136 199 137
+               C184 137 204 121 230 112 Q254 102 271 80
+               L298 42 Q321 28 342 29 C308 27 283 70 327 62
+               C372 53 389 17 347 39 C309 60 287 115 334 95
+               C364 77 351 50 329 73 Q311 91 320 112 L338 112
+               L404 21 L349 99 Q395 48 388 79 C360 113 388 100 403 81
+               L412 62 Q401 68 427 73 C397 95 402 110 429 88 L451 66
+               L460 53 L451 66 Q406 117 451 91 L474 62
+               C467 79 481 107 448 97 L454 89 Q464 103 488 85
+               L517 44 L497 58 L524 58 L504 58 Q454 121 503 87
+               Q539 44 505 100 Q564 36 526 99 Q586 39 552 97
+               Q557 106 577 84 C604 54 620 69 592 91 C567 110 568 86 599 68
+               L615 67 Q573 118 611 90 L636 62 C629 78 641 107 610 97
+               L615 89 Q632 99 650 80"/>
+        </mask>
+        <linearGradient id="fade" x2="0" y2="1">
+          <stop stop-color="white" stop-opacity=".15"/>
+          <stop offset="1" stop-color="white" stop-opacity="0"/>
+        </linearGradient>
+        <mask id="reflectionFade" maskUnits="userSpaceOnUse" x="0" y="137" width="680" height="53">
+          <rect y="137" width="680" height="53" fill="url(#fade)"/>
+        </mask>
+        <filter id="ripple">
+          <feTurbulence type="fractalNoise" baseFrequency=".018 .32" numOctaves="1" result="wave"/>
+          <feDisplacementMap in="SourceGraphic" in2="wave" scale="12" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>
+      </defs>
+      <text id="greeting" x="30" y="100" fill="url(#ivory)" mask="url(#scriptMask)">Merry Christmas</text>
+      <g mask="url(#reflectionFade)" filter="url(#ripple)">
+        <use href="#greeting" transform="translate(0 197) scale(1 -.42)"/>
+      </g>
+    </svg>
     <div class="vignette" aria-hidden="true"></div>
 
     <script src="js/scene.js"></script>

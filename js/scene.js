@@ -10,6 +10,8 @@
   const bctxA = bloomA.getContext('2d');
   const bloomB = document.createElement('canvas');
   const bctxB = bloomB.getContext('2d');
+  const haze = document.createElement('canvas');
+  const hazeCtx = haze.getContext('2d');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ── 时间线（秒）──
@@ -17,19 +19,18 @@
     orbIn: 0.05,
     traceStart: 1.0,
     traceEnd: 3.6,
-    // 光点抵达的同时化作树顶星，光尘接着沉成光带，问候是这一句的收束
-    starAt: 3.4,
-    garlandStart: 3.25,
-    garlandEnd: 5.05,
-    textStart: 4.85,
-    textStep: 0.55,
-    // 树还在随光点往上长时就放第一朵，不抢开场，也不等整棵树亮齐
-    fireworkStart: 1.75,
+    starAt: 3.6,
+    garlandStart: 4.45,
+    garlandEnd: 5.55,
+    textStart: 5.5,
+    textEnd: 7.0,
+    fireworkStart: 7.2,
   };
-  const TRACE_FADE = 5.15;
+  const TRACE_FADE = 4.9;
 
   // ── 固定机位：略俯视 + 偏转，让树有立体感 ──
-  const VIEW = { yaw: 0.42, pitch: 0.17, focal: 3.2, R: 0.46, centerY: 0.5 };
+  const VIEW = { yaw: 0.42, pitch: 0.17, focal: 3.2, R: 0.435, centerY: 0.5 };
+  const STAR_HEIGHT = 1.012;
   const TIERS = 12;
 
   const state = { time: 0, fireworkIndex: 0 };
@@ -39,11 +40,12 @@
   let m = null;
   let glow = null;
   let glowWhite = null;
+  let glowGold = null;
   let P = null;
   let colorIdx = null;
   let skyStars = [];
   let snow = [];
-  let forest = [];
+  let forest = null;
   let sparkles = [];
   let strands = [];
   let balls = [];
@@ -70,20 +72,15 @@
     return t * t * (3 - 2 * t);
   }
 
-  function easeOut(t) {
-    const k = 1 - clamp(t, 0, 1);
-    return 1 - k * k * k;
-  }
-
   function coneR(u) {
     const h = clamp(u, 0, 1);
-    return VIEW.R * Math.pow(1 - h, 0.9) * (1 + 0.035 * Math.sin(h * TAU * TIERS));
+    return VIEW.R * Math.pow(1 - h, 0.96) * (1 + 0.045 * Math.cos(h * TAU * TIERS));
   }
 
-  // 树与螺旋光带共用这一角速度。釉色仍只跟转角走；开场相位略提前，好让前十几秒已经是云杉而不是薄荷。
+  // 云杉绿停留到祝福写完，随树身自转渐次过渡到香槟金、琥珀、玫瑰和珠光。
   const SPIN = 0.045;
   const GLAZE_RATE = 1.4;
-  const GLAZE_SHIFT = 0.11;
+  const GLAZE_SHIFT = 0.032;
   const SLICES = 12;
   const SLOTS = 7;
   const SHEEN = 0.046;
@@ -148,24 +145,22 @@
     return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
   }
 
-  // OKLab 里走一条能一眼分辨的节庆釉色：常绿 → 香槟金 → 琥珀 → 石榴红 → 暮玫瑰 → 珠光 → 冰鼠尾草。
-  // 色相仍然相邻、平滑，但饱和度高到穿过辉光和雪之后仍能读出来。
   const GLAZE_STOPS = [
-    { t: 0.00, lab: [0.560, -0.088, 0.078] },
-    { t: 0.14, lab: [0.600, -0.082, 0.074] },
-    { t: 0.24, lab: [0.740, -0.010, 0.108] },
-    { t: 0.34, lab: [0.820, 0.016, 0.128] },
-    { t: 0.46, lab: [0.740, 0.082, 0.110] },
-    { t: 0.56, lab: [0.640, 0.150, 0.040] },
-    { t: 0.68, lab: [0.700, 0.112, 0.008] },
-    { t: 0.80, lab: [0.820, 0.030, -0.028] },
-    { t: 0.92, lab: [0.660, -0.070, 0.028] },
-    { t: 1.00, lab: [0.560, -0.088, 0.078] },
+    { t: 0.00, lab: rgbToOklab(57, 121, 97) },
+    { t: 0.14, lab: rgbToOklab(72, 142, 110) },
+    { t: 0.24, lab: rgbToOklab(179, 167, 112) },
+    { t: 0.34, lab: rgbToOklab(223, 179, 106) },
+    { t: 0.46, lab: rgbToOklab(202, 131, 81) },
+    { t: 0.56, lab: rgbToOklab(166, 78, 83) },
+    { t: 0.68, lab: rgbToOklab(190, 125, 141) },
+    { t: 0.80, lab: rgbToOklab(173, 191, 202) },
+    { t: 0.92, lab: rgbToOklab(91, 155, 143) },
+    { t: 1.00, lab: rgbToOklab(57, 121, 97) },
   ];
 
-  const RIBBON_LAB = rgbToOklab(238, 244, 252);
-  const METAL_LAB = rgbToOklab(241, 212, 154);
-  const PEARL_LAB = rgbToOklab(236, 242, 248);
+  const RIBBON_LAB = rgbToOklab(242, 212, 154);
+  const METAL_LAB = rgbToOklab(255, 198, 112);
+  const PEARL_LAB = rgbToOklab(255, 248, 234);
 
   function jewelLab(phase) {
     const p = wrap01(phase);
@@ -180,7 +175,7 @@
 
   function slotLab(phase, slot) {
     const jewel = jewelLab(phase);
-    if (slot >= 6) return [0.94, jewel[1] * 0.72, jewel[2] * 0.72];
+    if (slot >= 6) return mixLab(RIBBON_LAB, jewel, 0.12);
     const lift = slot / 5;
     const climb = mixLab(jewel, jewelLab(phase + 0.05), lift * 0.35);
     const pale = [
@@ -223,15 +218,16 @@
       };
     }
     for (let s = 0; s < SLICES; s += 1) {
-      const world = ((s + 0.5) / SLICES) * TAU;
+      // 色相随每个扇区的实际朝向连续变化，避免跨过分界时整片跳色。
+      const world = ((s + 0.5) / SLICES) * TAU + rot;
       const phase = glazePhase(world, rot);
       const jewel = jewelLab(phase);
       for (let slot = 0; slot < SLOTS; slot += 1) {
         glazeFrame.body[s * SLOTS + slot] = labCss(slotLab(phase, slot));
       }
-      glazeFrame.ribbon[s] = labCss(mixLab(RIBBON_LAB, jewel, 0.72));
-      glazeFrame.gold[s] = labCss(mixLab(METAL_LAB, jewel, 0.62));
-      glazeFrame.pearl[s] = labCss(mixLab(PEARL_LAB, jewel, 0.5));
+      glazeFrame.ribbon[s] = labCss(mixLab(RIBBON_LAB, jewel, 0.14));
+      glazeFrame.gold[s] = labCss(mixLab(METAL_LAB, jewel, 0.12));
+      glazeFrame.pearl[s] = labCss(mixLab(PEARL_LAB, jewel, 0.08));
     }
     const frontLab = jewelLab(glazeTurn(rot));
     const front = oklabToRgb(frontLab[0], frontLab[1], frontLab[2]);
@@ -271,20 +267,21 @@
     g.globalCompositeOperation = 'source-over';
   }
 
-  // 树的视觉距离：缩小投影尺度并抬高落点，让树显得更远；烟花仍用原始 unit
-  const TREE_DISTANCE = 0.82;
-
   function computeMetrics(w, h) {
-    const wide = w > 900;
-    const unit = Math.min(h * 0.8, w * 0.92);
+    // 竖屏保留完整树裙，单独增加纵向高度，避免上方留出大块空天。
+    const portrait = 1 - smoothstep(0.5, 0.9, w / h);
+    const treeUnit = Math.min(h * 0.605, w * 0.88);
+    // 主树、光带和星芒都在这个区间内，避免每帧合成两侧的透明区域。
+    const inset = Math.max(0, Math.floor(w * 0.5 - treeUnit * 0.72));
     return {
       w,
       h,
-      cx: w * (wide ? 0.5 : 0.54),
-      baseY: h * 0.865,
-      treeBaseY: h * 0.8,
-      unit,
-      treeUnit: unit * TREE_DISTANCE,
+      inset,
+      strip: w - inset * 2,
+      cx: w * 0.5,
+      treeBaseY: h * (0.766 - 0.024 * portrait),
+      treeUnit,
+      treeHeight: Math.min(h * 0.615, w * 1.075),
       horizon: h * 0.56,
     };
   }
@@ -297,12 +294,12 @@
     const z1 = z * cyaw - x * syaw;
     const sp = Math.sin(VIEW.pitch);
     const cp = Math.cos(VIEW.pitch);
-    const y1 = cy * cp - z1 * sp;
+    const y1 = (cy * cp + VIEW.centerY) * m.treeHeight - z1 * sp * m.treeUnit;
     const z2 = cy * sp + z1 * cp;
     const persp = VIEW.focal / (VIEW.focal - z2);
     return {
       sx: m.cx + x1 * m.treeUnit * persp,
-      sy: m.treeBaseY - (y1 + VIEW.centerY) * m.treeUnit * persp,
+      sy: m.treeBaseY - y1 * persp,
       persp,
       depth: clamp((z2 + 0.6) / 1.2, 0, 1),
     };
@@ -325,7 +322,7 @@
     return c;
   }
 
-  function makeWhiteGlow() {
+  function makeLightGlow(warm = false) {
     const size = 128;
     const c = document.createElement('canvas');
     c.width = c.height = size;
@@ -333,9 +330,9 @@
     const r = size / 2;
     const grd = g.createRadialGradient(r, r, 0, r, r, r);
     grd.addColorStop(0, 'rgba(255,255,255,1)');
-    grd.addColorStop(0.14, 'rgba(255,255,255,0.82)');
-    grd.addColorStop(0.36, 'rgba(255,255,255,0.24)');
-    grd.addColorStop(0.66, 'rgba(255,255,255,0.05)');
+    grd.addColorStop(0.14, warm ? 'rgba(255,221,155,0.82)' : 'rgba(255,255,255,0.82)');
+    grd.addColorStop(0.36, warm ? 'rgba(255,184,90,0.24)' : 'rgba(255,255,255,0.24)');
+    grd.addColorStop(0.66, warm ? 'rgba(249,146,54,0.05)' : 'rgba(255,255,255,0.05)');
     grd.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = grd;
     g.fillRect(0, 0, size, size);
@@ -345,9 +342,8 @@
   // ── 世界构建 ──
   function buildWorld() {
     const rand = mulberry32(20261225);
-    const n = clamp(Math.round((m.w * m.h) / 44), 18000, 40000);
+    const n = clamp(Math.round(m.treeHeight * 40), 14500, 30000);
     P = {
-      n,
       u: new Float32Array(n),
       th: new Float32Array(n),
       tr: new Float32Array(n),
@@ -367,26 +363,30 @@
       let u;
       let rad;
       const r = rand();
-      if (r < 0.42) {
-        // 分层：粒子向每层下缘聚集，形成明亮的层环
+      const angle = rand() * TAU;
+      if (r < 0.34) {
+        // 层边略微起伏，打破同心圆，让轮廓在自转时也有变化。
         const k = Math.floor(rand() * TIERS);
-        u = clamp((k + (rand() - 0.5) * 0.2) / TIERS, 0.012, 0.985);
-        rad = 0.95 + rand() * 0.07;
+        const wave = 0.09 * Math.sin(angle * 4 + k) + 0.04 * Math.cos(angle * 7 - k);
+        u = (k + 0.15 + wave + (rand() - 0.5) * 0.34) / TIERS;
+        rad = 0.91 + rand() * 0.12;
       } else {
-        u = clamp(Math.pow(rand(), 0.86) * 0.97 + 0.012, 0.012, 0.985);
-        rad = rand() < 0.88 ? 0.88 + rand() * 0.12 : 0.58 + rand() * 0.3;
+        // 越靠近尖端，单位高度内的表面积越小，避免顶部堆成亮块。
+        u = 1 - Math.pow(rand(), 0.69);
+        rad = rand() < 0.82 ? 0.82 + rand() * 0.19 : 0.48 + rand() * 0.34;
       }
+      u = clamp(u, 0.004, 0.998);
       P.u[i] = u;
-      P.th[i] = rand() * TAU;
+      P.th[i] = angle;
       P.tr[i] = coneR(u) * rad;
-      P.sz[i] = 1.05 + rand() * 1.9;
-      P.al[i] = 0.13 + rand() * 0.27;
+      P.sz[i] = (0.85 + rand() * 1.85) * (1 - 0.22 * u);
+      P.al[i] = 0.18 + rand() * 0.38;
       P.ph[i] = rand() * TAU;
       P.sp[i] = 0.5 + rand() * 1.5;
-      P.flare[i] = rand() < 0.03 ? 1 : 0;
+      P.flare[i] = rand() < 0.034 ? 1 : 0;
       // 高度决定明度层次，方位决定釉色切面；高光仍是带一点当前色相的雪白色
       const cv = rand();
-      const slot = cv > 0.86 ? 6 : clamp(Math.floor(u * 6 + (cv - 0.5) * 1.4), 0, 5);
+      const slot = cv > 0.87 || P.flare[i] ? 6 : clamp(Math.floor(u * 6 + (cv - 0.5) * 1.4), 0, 5);
       let slice = Math.floor((P.th[i] / TAU) * SLICES);
       if (slice < 0) slice = 0;
       if (slice >= SLICES) slice = SLICES - 1;
@@ -394,7 +394,7 @@
 
       // 收拢前仍是同一朝向的锥，只略宽、略矮，避免铺成贴着水面的实心圆盘。
       P.dR[i] = P.tr[i] * (1.14 + rand() * 0.28) + 0.008;
-      P.dY[i] = P.u[i] * (0.74 + rand() * 0.12);
+      P.dY[i] = P.u[i] * (0.87 + rand() * 0.09);
       P.dTh[i] = (rand() - 0.5) * 0.22;
       P.delay[i] = P.u[i] * 0.28 + rand() * 0.1;
     }
@@ -403,21 +403,21 @@
     for (let i = 0; i < n; i += 1) groups[P.ci[i]].push(i);
     colorIdx = groups.map((g) => Int32Array.from(g));
 
-    // 螺旋光带：两条细白线
+    // 主灯带与一条较淡的伴线
     strands = [
-      { turns: 6.0, phase: 0.4, alpha: 0.8, width: 1.0 },
-      { turns: 6.0, phase: 0.4 + Math.PI, alpha: 0.46, width: 0.8 },
+      { turns: 5.1, phase: 0.4, alpha: 0.82, width: 1.12 },
+      { turns: 5.1, phase: 0.4 + Math.PI, alpha: 0.36, width: 0.8 },
     ];
 
     // 光带上的金色小球
     balls = [];
     for (let s = 0; s < strands.length; s += 1) {
-      const count = s === 0 ? 14 : 9;
+      const count = s === 0 ? 19 : 12;
       for (let k = 0; k < count; k += 1) {
         balls.push({
           strand: s,
           t: (k + 0.5 + (rand() - 0.5) * 0.35) / count,
-          size: 0.75 + rand() * 0.65,
+          size: 0.62 + rand() * 0.68,
           phase: rand() * TAU,
           gold: rand() > 0.14,
         });
@@ -430,7 +430,6 @@
       const st = Math.pow(rand(), 0.9);
       sparkles.push({
         t: st,
-        ci: clamp(Math.floor(st * 6), 0, 5),
         ox: (rand() - 0.5) * 0.11,
         oy: (rand() - 0.5) * 0.09,
         oz: (rand() - 0.5) * 0.11,
@@ -443,70 +442,100 @@
       });
     }
 
-    skyStars = Array.from({ length: 210 }, () => ({
+    const area = m.w * m.h;
+    skyStars = Array.from({ length: clamp(Math.round(area / 6900), 58, 310) }, () => ({
       x: rand(),
-      y: rand() * 0.58,
-      r: 0.3 + rand() * 1.05,
-      alpha: 0.16 + rand() * 0.6,
+      y: rand() * 0.52,
+      r: 0.35 + rand() ** 2 * 0.82,
+      alpha: 0.2 + rand() * 0.52,
       phase: rand() * TAU,
-      speed: 0.3 + rand() * 1.3,
-      flare: rand() > 0.93,
+      speed: 0.25 + rand() * 0.95,
+      flare: rand() > 0.955,
     }));
 
-    forest = [];
-    for (let layerIdx = 0; layerIdx < 3; layerIdx += 1) {
-      const count = 22 + layerIdx * 9;
-      for (let i = 0; i < count; i += 1) {
-        forest.push({
-          x: ((i + (rand() - 0.5) * 0.85) / count) * m.w,
-          h: m.h * (0.07 + rand() * (0.16 - layerIdx * 0.03)),
-          w: m.w * (0.012 + rand() * 0.026),
-          layer: layerIdx,
-          tiers: 3 + Math.floor(rand() * 4),
-          lean: (rand() - 0.5) * 0.55,
-          shade: 0.55 + rand() * 0.7,
-        });
-      }
-    }
+    curtains = [makeCurtain(false), makeCurtain(true)];
+    forest = makeForest();
 
-    snow = Array.from({ length: 190 }, () => ({
-      x: rand(),
-      y: rand(),
-      r: 0.7 + rand() * 2.4,
-      speed: 0.014 + rand() * 0.04,
-      drift: rand() * TAU,
-      sway: 0.004 + rand() * 0.012,
-      windFactor: 0.5 + rand() * 1.0,
-      alpha: 0.16 + rand() * 0.6,
-      soft: rand() > 0.6,
-    }));
+    const density = clamp(Math.round(area / 5300), 98, 340);
+    const scale = clamp(Math.min(m.h, m.w) / 840, 0.86, 1.15);
+    snow = Array.from({ length: density }, (_, i) => {
+      const depth = i / density < 0.56 ? 0 : i / density < 0.91 ? 1 : 2;
+      return {
+        x: rand(), y: rand(), depth,
+        r: (0.55 + 0.72 * rand()) * [1, 1.9, 3.6][depth] * scale,
+        speed: (0.012 + 0.009 * rand()) * [1, 1.85, 3][depth],
+        drift: rand() * TAU,
+        sway: (0.004 + rand() * 0.008) * (1 + depth * 0.5),
+        windFactor: 0.5 + rand() * 0.5 + depth * 0.4,
+        alpha: (0.52 + rand() * 0.48) * [0.44, 0.68, 0.49][depth],
+      };
+    });
   }
 
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = window.innerWidth;
     const h = window.innerHeight;
-    canvas.width = layer.width = Math.floor(w * dpr);
-    canvas.height = layer.height = Math.floor(h * dpr);
-    bloomA.width = Math.max(2, Math.floor(w / 3));
-    bloomA.height = Math.max(2, Math.floor(h / 3));
-    bloomB.width = Math.max(2, Math.floor(w / 8));
-    bloomB.height = Math.max(2, Math.floor(h / 8));
     m = computeMetrics(w, h);
+    canvas.width = Math.floor(w * dpr);
+    layer.width = Math.floor(m.strip * dpr);
+    canvas.height = layer.height = Math.floor(h * dpr);
+    bloomA.width = Math.max(2, Math.floor(m.strip / 3));
+    bloomA.height = Math.max(2, Math.floor(h / 3));
+    haze.width = bloomB.width = Math.max(2, Math.floor(m.strip / 8));
+    haze.height = bloomB.height = Math.max(2, Math.floor(h / 8));
     buildWorld();
-    const merry = document.getElementById('merry');
-    if (merry) merry.style.left = `${m.cx}px`;
+    if (codeReel) codeReel.span = codeReel.el.scrollHeight / 2;
   }
 
   // ── 背景：夜空 / 星 / 极光 / 森林 / 湖面 ──
+  let curtains;
+
+  // 只在画面尺寸变化时绘制光幕。每缕光在下缘收紧，往上渐渐散开。
+  function makeCurtain(far) {
+    const c = document.createElement('canvas');
+    c.width = clamp(Math.round(m.w * 0.75), 480, 1280);
+    c.height = 240;
+    const g = c.getContext('2d');
+    const rand = mulberry32(far ? 845 : 492);
+    const beam = g.createLinearGradient(0, 0, 0, 1);
+    beam.addColorStop(0, 'rgba(27,72,124,0)');
+    beam.addColorStop(0.38, 'rgba(19,88,128,0.22)');
+    beam.addColorStop(0.65, far ? 'rgba(21,115,154,0.46)' : 'rgba(16,145,134,0.48)');
+    beam.addColorStop(0.78, far ? 'rgba(28,157,170,0.68)' : 'rgba(38,204,146,0.82)');
+    beam.addColorStop(0.86, 'rgba(8,128,122,0.34)');
+    beam.addColorStop(1, 'rgba(14,90,112,0)');
+    g.fillStyle = beam;
+    const fold = (x) => Math.exp(-x * x);
+    let grain = 0;
+    for (let i = 0; i < c.width; i += 1) {
+      const x = 1.1 * i / c.width - 0.05;
+      const d = Math.abs(x - 0.5) * 2;
+      const edge = x < 0.5
+        ? 0.16 * d + 0.038 * fold((d - 0.49) / 0.21) - 0.025 * fold((d - 0.83) / 0.12)
+        : 0.22 * d + 0.052 * fold((d - 0.37) / 0.19) - 0.04 * fold((d - 0.74) / 0.12);
+      const ridge = far ? 0.14 * d + 0.068 * fold((x - 0.83) / 0.14) : edge - 0.025;
+      const length = (far ? 0.24 : 0.18) + 0.045 * Math.sin(x * 24 + 1.2);
+      grain = 0.78 * grain + 0.22 * (rand() - 0.5);
+      const folds = 0.81 + 0.1 * Math.sin(x * 49) + 0.06 * Math.sin(x * 117) + grain;
+      const light = smoothstep(0.12, 0.56, d) * (x < 0.5 ? 0.68 : 1);
+      g.globalAlpha = clamp(light * folds * (far ? 0.35 : 0.64), 0, 1);
+      const span = length * c.height / 0.36;
+      const y = (ridge + 0.03) * c.height / 0.36;
+      g.setTransform(1, 0, 0, span, i, y - span * 0.78);
+      g.fillRect(0, 0, 1, 1);
+    }
+    return c;
+  }
+
   function drawSky(time) {
-    const sky = ctx.createLinearGradient(0, 0, 0, m.h);
-    sky.addColorStop(0, '#02060f');
-    sky.addColorStop(0.34, '#051122');
-    sky.addColorStop(0.58, '#071b30');
-    sky.addColorStop(1, '#040d18');
+    const sky = ctx.createLinearGradient(0, 0, 0, m.horizon);
+    sky.addColorStop(0, '#020713');
+    sky.addColorStop(0.53, '#06152a');
+    sky.addColorStop(0.83, '#0e2941');
+    sky.addColorStop(1, '#1b4055');
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, m.w, m.h);
+    ctx.fillRect(0, 0, m.w, m.horizon + 1);
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -532,154 +561,193 @@
       }
     }
 
-    const auroras = [
-      { x: 0.78, y: 0.09, rx: 0.36, ry: 0.15, c: 'rgba(34, 206, 148, 0.82)' },
-      { x: 0.92, y: 0.2, rx: 0.28, ry: 0.12, c: 'rgba(52, 190, 186, 0.6)' },
-      { x: 0.18, y: 0.06, rx: 0.32, ry: 0.11, c: 'rgba(28, 176, 138, 0.55)' },
-      { x: 0.55, y: 0.04, rx: 0.36, ry: 0.09, c: 'rgba(38, 162, 180, 0.44)' },
-      { x: 0.98, y: 0.04, rx: 0.22, ry: 0.11, c: 'rgba(60, 216, 148, 0.5)' },
-    ];
-    const auroraGain = reduced ? 1 : 0.22 + 0.78 * smoothstep(0.8, 6.5, time);
-    for (let i = 0; i < auroras.length; i += 1) {
-      const a = auroras[i];
-      const x = a.x * m.w + Math.sin(time * 0.1 + i * 1.7) * 46;
-      const y = a.y * m.h + Math.cos(time * 0.08 + i) * 12;
-      const rx = a.rx * m.w;
-      const ry = a.ry * m.h;
+    const gain = reduced ? 1 : 0.52 + 0.48 * smoothstep(0.8, 6.5, time);
+    for (let i = 0; i < curtains.length; i += 1) {
+      const phase = reduced ? i : time * (i ? 0.06 : 0.09) + i * 2.3;
+      const drift = 0.019 * Math.sin(phase);
+      const height = 0.36 + 0.028 * Math.cos(phase + 1.7);
       ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(-0.14 + Math.sin(time * 0.06 + i) * 0.05);
-      ctx.scale(1, ry / rx);
-      const g = ctx.createRadialGradient(0, 0, rx * 0.04, 0, 0, rx);
-      g.addColorStop(0, a.c);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.globalAlpha = auroraGain;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, TAU);
-      ctx.fill();
+      ctx.globalAlpha = gain * (0.95 + 0.05 * Math.sin(phase * 1.7));
+      ctx.transform(1, 0, -0.1 * m.w / m.h, 1, m.w * (0.012 + drift), 0);
+      ctx.drawImage(curtains[i], -0.05 * m.w, -0.03 * m.h, 1.1 * m.w, height * m.h);
       ctx.restore();
     }
     ctx.restore();
   }
 
-  function pinePath(x, baseY, w, h, tiers, lean) {
-    const tip = x + w * lean;
-    ctx.beginPath();
-    ctx.moveTo(tip, baseY - h);
-    for (let k = 1; k <= tiers; k += 1) {
-      const f = k / tiers;
-      const half = w * (0.18 + 0.82 * f);
-      const y = baseY - h + h * f;
-      const cx = x + (tip - x) * (1 - f);
-      ctx.lineTo(cx - half * 0.55, y - h * 0.04);
-      ctx.lineTo(cx - half, y);
+  function pinePath(g, x, base, h, rand) {
+    const w = h * (0.105 + 0.115 * rand());
+    const lean = (rand() - 0.5) * w * 0.48;
+    const tiers = 11 + Math.floor(rand() * 7);
+    g.beginPath();
+    // 两侧枝梢的疏密、下垂程度各自变化，远景仍保持窄长的云杉轮廓。
+    for (const side of [-1, 1]) {
+      g.moveTo(x + lean, base - h);
+      for (let k = 1; k <= tiers; k += 1) {
+        const t = (k + rand() * 0.45) / tiers;
+        const r = side * w * (0.04 + t ** 0.83) * (0.63 + 0.42 * rand());
+        const y = base - h * (1 - t);
+        const cx = x + lean * (1 - t);
+        g.lineTo(cx + r * 0.8, y - h * 0.029);
+        g.lineTo(cx + r, y);
+        g.lineTo(cx + r * (0.38 + rand() * 0.32), y - h * 0.012);
+      }
+      g.lineTo(x, base);
+      g.closePath();
     }
-    ctx.lineTo(x + w * 0.35, baseY);
-    for (let k = tiers; k >= 1; k -= 1) {
-      const f = k / tiers;
-      const half = w * (0.18 + 0.82 * f);
-      const y = baseY - h + h * f;
-      const cx = x + (tip - x) * (1 - f);
-      ctx.lineTo(cx + half, y);
-      ctx.lineTo(cx + half * 0.55, y - h * 0.04);
+  }
+
+  function makeForest() {
+    const c = document.createElement('canvas');
+    const h = Math.min(m.h * 0.235, m.w * 0.38);
+    c.width = Math.min(2560, Math.ceil(m.w * dpr));
+    c.height = Math.ceil(h * c.width / m.w);
+    const g = c.getContext('2d');
+    g.scale(c.width / m.w, c.height / h);
+    const rand = mulberry32(1225);
+    const colors = ['#0e2235', '#071928', '#040e1c'];
+    for (let j = 0; j < colors.length; j += 1) {
+      g.fillStyle = colors[j];
+      const count = Math.ceil(m.w / h * [17, 11, 7][j]);
+      for (let i = 0; i <= count; i += 1) {
+        const u = (i + 0.78 * (rand() - 0.5)) / count;
+        const edge = smoothstep(0.06, 0.48, Math.abs(u - m.cx / m.w));
+        const ridge = 0.49 + edge * 0.35 + 0.08 * Math.sin(18 * u + 2.4 * j);
+        const height = h * ridge * (1 - 0.1 * j) * (0.57 + 0.49 * rand());
+        pinePath(g, u * m.w, h, height, rand);
+        g.fill();
+      }
+      const mist = g.createLinearGradient(0, h * (0.28 + 0.23 * j), 0, h);
+      mist.addColorStop(0, 'rgba(72,134,157,0)');
+      mist.addColorStop(1, `rgba(72,134,157,${0.22 - j * 0.055})`);
+      g.fillStyle = mist;
+      g.fillRect(0, 0, m.w, h);
     }
-    ctx.closePath();
+    return c;
   }
 
   function drawForest() {
-    ctx.save();
-    for (let layerIdx = 0; layerIdx < 3; layerIdx += 1) {
-      const baseY = m.horizon + layerIdx * m.h * 0.014;
-      for (const t of forest) {
-        if (t.layer !== layerIdx) continue;
-        const s = Math.round(4 + t.shade * (7 - layerIdx));
-        ctx.fillStyle = `rgb(${s},${s + 6 + layerIdx},${s + 12})`;
-        pinePath(t.x, baseY, t.w, t.h, t.tiers, t.lean);
-        ctx.fill();
-      }
+    const h = m.w * forest.height / forest.width;
+    ctx.drawImage(forest, 0, m.horizon - h, m.w, h);
+  }
+
+  let lake = null;
+
+  function makeLake() {
+    const depth = m.h - m.horizon;
+    const blue = ctx.createLinearGradient(0, m.horizon, 0, m.h);
+    blue.addColorStop(0, '#173347');
+    blue.addColorStop(0.06, '#0a2134');
+    blue.addColorStop(0.38, '#061829');
+    blue.addColorStop(1, '#020814');
+
+    // 缩小后只采样一次远景。水纹从这张小图取色，不会重复读取已画过的倒影。
+    const sky = document.createElement('canvas');
+    sky.width = clamp(Math.round(m.w * 0.6), 1, 900);
+    sky.height = clamp(Math.round(depth * 0.4), 2, 180);
+    const skyCtx = sky.getContext('2d', { alpha: false });
+
+    const gold = document.createElement('canvas');
+    gold.width = gold.height = 64;
+    const g = gold.getContext('2d');
+    const light = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    light.addColorStop(0, '#fff0c5');
+    light.addColorStop(0.38, 'rgba(255,211,137,0.48)');
+    light.addColorStop(1, 'rgba(255,189,90,0)');
+    g.fillStyle = light;
+    g.fillRect(0, 0, 64, 64);
+
+    // 远岸波纹细密，近处渐宽。暖光只落在树下，越靠近观众越零碎。
+    const rand = mulberry32(121224);
+    const contactY = m.treeBaseY + m.treeUnit * 0.045;
+    const reflectionH = m.h * 0.99 - contactY;
+    function ripples(count, warm) {
+      return Array.from({ length: Math.round(count) }, () => {
+        const t = Math.pow(rand(), 1.45);
+        const width = warm ? m.treeUnit * (1.06 - 0.8 * t) : m.w;
+        return {
+          x: (warm ? m.cx : m.w / 2) + width * (rand() - 0.5),
+          y: warm ? contactY + reflectionH * t : m.horizon + depth * t,
+          w: (6 + rand() * 42) * (0.55 + t),
+          h: 1 + rand() * (1.8 + t * 2),
+          a: (warm ? 0.38 * (1 - t) ** 2 : 0.12) * (0.2 + rand() * 0.8),
+          phase: rand() * TAU,
+        };
+      });
     }
-    const mist = ctx.createLinearGradient(0, m.horizon - m.h * 0.05, 0, m.horizon + m.h * 0.04);
-    mist.addColorStop(0, 'rgba(70, 150, 180, 0)');
-    mist.addColorStop(1, 'rgba(70, 150, 180, 0.17)');
-    ctx.fillStyle = mist;
-    ctx.fillRect(0, m.horizon - m.h * 0.05, m.w, m.h * 0.09);
-    ctx.restore();
+    const cool = ripples(clamp(m.w * depth / 660, 170, 1250), false);
+    const warm = ripples(clamp(m.treeUnit * 0.45, 72, 330), true);
+    return { metrics: m, sky, skyCtx, blue, depth, gold, contactY, reflectionH, cool, warm };
+  }
+
+  function drawRipples(streaks, stamp, time, strength) {
+    for (const s of streaks) {
+      const wave = time * 1.12 + s.phase + s.y * 0.14;
+      const x = s.x + Math.sin(wave) * s.w * 0.16;
+      const y = s.y + Math.sin(wave * 0.65) * 0.65;
+      ctx.globalAlpha = s.a * strength * (0.62 + 0.38 * Math.cos(wave));
+      ctx.drawImage(stamp, x - s.w / 2, y - s.h / 2, s.w, s.h);
+    }
   }
 
   function drawWater(time) {
-    const g = ctx.createLinearGradient(0, m.horizon, 0, m.h);
-    g.addColorStop(0, '#061826');
-    g.addColorStop(0.45, '#072030');
-    g.addColorStop(1, '#030c16');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, m.horizon, m.w, m.h - m.horizon);
-
+    if (!lake || lake.metrics !== m) lake = makeLake();
+    if (reduced) time = 0;
+    const { sky, skyCtx, blue, depth } = lake;
+    skyCtx.drawImage(canvas, 0, 0, canvas.width, m.horizon * dpr, 0, 0, sky.width, sky.height);
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 30; i += 1) {
-      const f = i / 30;
-      const y = m.horizon + Math.pow(f, 1.35) * (m.h - m.horizon);
-      const x = m.w * (0.5 + 0.2 * Math.sin(i * 2.3 + time * 0.22));
-      const rx = m.w * (0.13 + 0.06 * Math.sin(i * 1.7));
-      ctx.globalAlpha = 0.05 + 0.03 * Math.sin(time * 0.5 + i);
-      const rg = ctx.createRadialGradient(x, y, 0, x, y, rx);
-      rg.addColorStop(0, 'rgba(70, 206, 170, 0.75)');
-      rg.addColorStop(1, 'rgba(70, 206, 170, 0)');
-      ctx.fillStyle = rg;
-      ctx.beginPath();
-      ctx.ellipse(x, y, rx, 6 + i * 0.7, 0, 0, TAU);
-      ctx.fill();
+    ctx.fillStyle = blue;
+    ctx.fillRect(0, m.horizon, m.w, depth);
+    const pad = Math.min(m.w * 0.03, 27);
+    for (let i = 0; i < sky.height; i += 1) {
+      const t = i / sky.height;
+      const wave = Math.sin(1.1 * time + i * 0.52) * 0.5 + Math.sin(i * 4.15 - time) * 0.5;
+      const margin = pad * t;
+      const sy = clamp(sky.height - 1 - i + wave * (1 + 8 * t), 0, sky.height - 1);
+      ctx.globalAlpha = (0.45 - 0.24 * t) * (0.8 + 0.2 * Math.sin(i * 2.4 + time));
+      ctx.drawImage(sky, 0, sy, sky.width, 1, (wave - 1) * margin, m.horizon + t * depth,
+        m.w + margin * 2, depth / sky.height + 0.4);
     }
+    ctx.globalCompositeOperation = 'lighter';
+    drawRipples(lake.cool, glow, time, 1);
     ctx.restore();
   }
 
   function drawBaseGlow(time, strength) {
     if (strength <= 0.01) return;
-    const p = project(0, 0.02, 0);
-    const rx = m.treeUnit * 0.52;
-    const ry = m.treeUnit * 0.11;
+    if (reduced) time = 0;
+    const u = m.treeUnit;
+    const y = lake.contactY;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.translate(p.sx, p.sy);
-    ctx.scale(1, ry / rx);
-    const c = glazeFrame.front;
-    const tone = (k, a) => {
-      const r = (c[0] * k + 255 * (1 - k)) | 0;
-      const gch = (c[1] * k + 248 * (1 - k)) | 0;
-      const b = (c[2] * k + 240 * (1 - k)) | 0;
-      return `rgba(${r},${gch},${b},${a})`;
-    };
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    g.addColorStop(0, tone(0.82, 0.5 * strength));
-    g.addColorStop(0.5, tone(0.7, 0.2 * strength));
-    g.addColorStop(1, tone(0.7, 0));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, rx, 0, TAU);
-    ctx.fill();
+    ctx.globalAlpha = strength * 0.15;
+    ctx.drawImage(glazeFrame.tint || glow, m.cx - u, y - u * 0.19, 2 * u, u * 0.36);
+    ctx.globalAlpha = strength * (0.14 + 0.015 * Math.sin(time * 1.2));
+    ctx.drawImage(lake.gold, m.cx - u * 0.64, y - u * 0.044, u * 1.28, u * 0.11);
     ctx.restore();
   }
 
   function drawSnow(time) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = '#e4f3ff';
+    const t = reduced ? 0 : time;
     // 缓慢变化的阵风：整体横向推移 + 每片雪花的摆动差异，营造微风感
-    const gust = Math.sin(time * 0.23 + 0.6) * 0.6 + Math.sin(time * 0.07 + 1.8) * 0.4;
+    const gust = Math.sin(t * 0.23 + 0.6) * 0.6 + Math.sin(t * 0.07 + 1.8) * 0.4;
     for (const f of snow) {
-      const y = (f.y + time * f.speed) % 1;
-      const push = time * 0.004 + gust * 0.02 * f.windFactor;
-      const sway = Math.sin(time * (0.28 + f.windFactor * 0.12) + f.drift) * f.sway;
-      const x = (f.x + push + sway + 10) % 1;
-      const px = x * m.w;
-      const py = y * m.h;
-      if (f.soft && glow) {
-        const s = f.r * 6;
-        ctx.globalAlpha = f.alpha * 0.5;
+      const y = (f.y + t * f.speed) % 1;
+      const push = (t * 0.003 + gust * 0.022) * f.windFactor;
+      const sway = Math.sin(t * (0.28 + f.windFactor * 0.12) + f.drift) * f.sway;
+      const px = wrap01(f.x + push + sway) * (m.w + 24) - 12;
+      const py = y * (m.h + 24) - 12;
+      const alpha = f.alpha * (1 - 0.5 * smoothstep(0.75, 0.92, y));
+      if (f.depth === 2) {
+        const s = f.r * 5.4;
+        ctx.globalAlpha = alpha;
         ctx.drawImage(glow, px - s / 2, py - s / 2, s, s);
+        continue;
       }
-      ctx.globalAlpha = f.alpha;
-      ctx.fillStyle = '#eef6ff';
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
       ctx.arc(px, py, f.r, 0, TAU);
       ctx.fill();
@@ -689,10 +757,29 @@
 
   // ── 粒子树 ──
   function drawTreeHaze(time) {
-    const strength = reduced ? 1 : smoothstep(4.8, 7.2, time);
-    if (strength <= 0.01 || !glow) return;
-    const l = lctx;
-    l.save();
+    // 树冠逐渐遮住远岸轮廓，避免远景松树穿透亮粒子。
+    const body = reduced ? 1 : smoothstep(1.6, 2.95, time);
+    if (body > 0) {
+      ctx.save();
+      ctx.translate(m.cx, m.treeBaseY - m.treeHeight * 0.36);
+      ctx.scale(m.treeUnit * 0.45, m.treeHeight * 0.47);
+      const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      shade.addColorStop(0, 'rgba(3,18,28,0.96)');
+      shade.addColorStop(0.48, 'rgba(3,18,28,0.9)');
+      shade.addColorStop(1, 'rgba(3,18,28,0)');
+      ctx.globalAlpha = body;
+      ctx.fillStyle = shade;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+    const strength = reduced ? 1 : smoothstep(3.65, 5.6, time);
+    if (strength <= 0.01) return;
+    // 只有低频的光雾，先在 1/8 尺寸叠加，再一次铺到粒子层。
+    const l = hazeCtx;
+    l.setTransform(1, 0, 0, 1, 0, 0);
+    l.clearRect(0, 0, haze.width, haze.height);
+    const scale = haze.width / m.strip;
+    l.setTransform(scale, 0, 0, haze.height / m.h, -m.inset * scale, 0);
     l.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 40; i += 1) {
       const u = 0.03 + (i / 39) * 0.92;
@@ -700,14 +787,14 @@
       const rr = coneR(u) * 0.5;
       const p = project(Math.cos(ang) * rr, u, Math.sin(ang) * rr);
       const s = m.treeUnit * coneR(u) * 3.4 * p.persp;
-      l.globalAlpha = 0.078 * strength * (0.75 + 0.25 * Math.sin(time * 0.9 + i));
+      l.globalAlpha = 0.038 * strength * (0.75 + 0.25 * Math.sin(time * 0.9 + i));
       l.drawImage(glazeFrame.tint || glow, p.sx - s / 2, p.sy - s / 2, s, s);
     }
-    l.restore();
+    lctx.globalAlpha = 1;
+    lctx.drawImage(haze, m.inset, 0, m.strip, m.h);
   }
 
   function drawTree(time) {
-    const n = P.n;
     const stride = quality.stride;
     const cyaw = Math.cos(VIEW.yaw);
     const syaw = Math.sin(VIEW.yaw);
@@ -721,8 +808,8 @@
     const rot = glazeFrame.rot;
     if (!reduced && time < T.traceStart) return;
     const front = leadHeight(time);
-    const bright = reduced ? 1 : 0.72 + 0.28 * smoothstep(4.6, 6.8, time);
-    const sizeScale = unit / 620;
+    const bright = reduced ? 1 : 0.68 + 0.32 * smoothstep(3.6, 5.4, time);
+    const sizeScale = Math.sqrt(unit * m.treeHeight) / 550 * Math.sqrt(22000 / P.u.length) * Math.pow(stride, 0.34);
 
     const l = lctx;
     l.globalCompositeOperation = 'lighter';
@@ -761,61 +848,60 @@
         const cy = y - cY;
         const x1 = x * cyaw + z * syaw;
         const z1 = z * cyaw - x * syaw;
-        const y1 = cy * cp - z1 * sp;
+        const y1 = (cy * cp + cY) * m.treeHeight - z1 * sp * unit;
         const z2 = cy * sp + z1 * cp;
         const persp = focal / (focal - z2);
         const sx = cx + x1 * unit * persp;
-        const sy = baseY - (y1 + cY) * unit * persp;
+        const sy = baseY - y1 * persp;
         const depth = clamp((z2 + 0.6) / 1.2, 0, 1);
 
         const tw = 0.56 + 0.44 * Math.sin(time * P.sp[i] + P.ph[i]);
-        const lum = bright * (0.76 + 0.24 * mi);
-        const a = P.al[i] * tw * lum * (0.48 + 0.52 * depth) * ap;
+        const lum = bright * (0.76 + 0.24 * mi) * (1 + 0.18 * (stride - 1));
+        const a = P.al[i] * tw * lum * (0.23 + 0.86 * depth) * ap;
         if (a < 0.02) continue;
-        const size = P.sz[i] * sizeScale * (0.82 + 0.4 * depth) * (mi < 1 ? 1.04 : 1);
+        const size = P.sz[i] * sizeScale * (0.72 + 0.58 * depth) * (mi < 1 ? 1.04 : 1);
         l.globalAlpha = a;
         if (size < 1.25) {
-          l.fillRect(sx, sy, size, size);
+          l.fillRect(sx - size / 2, sy - size / 2, size, size);
         } else {
           l.beginPath();
           l.arc(sx, sy, size * 0.6, 0, TAU);
           l.fill();
         }
         if (P.flare[i] && mi >= 1) {
-          const s = size * 8;
-          l.globalAlpha = a * 0.72;
-          l.drawImage(glazeFrame.tint || glow, sx - s / 2, sy - s / 2, s, s);
+          const s = size * 6.8;
+          l.globalAlpha = a * 0.9;
+          l.drawImage(glowGold, sx - s / 2, sy - s / 2, s, s);
+          if (tw > 0.91 && size > 1.5 && depth > 0.52) {
+            const glint = s * (tw - 0.91) * 4;
+            l.globalAlpha = a * (tw - 0.91) * 7;
+            l.fillRect(sx - glint, sy - 0.4, 2 * glint, 0.8);
+            l.fillRect(sx - 0.4, sy - glint, 0.8, 2 * glint);
+          }
         }
       }
     }
 
-    for (let os = 0; os < SLICES; os += 1) {
-      const ws = worldSlice(((os + 0.5) / SLICES) * TAU + rot);
-      const base = ws * SLOTS;
-      for (let slot = 0; slot < SLOTS; slot += 1) {
-        const idx = colorIdx[os * SLOTS + slot];
-        if (idx.length === 0) continue;
-        pass(idx, glazeFrame.body[base + slot]);
-      }
+    for (let i = 0; i < colorIdx.length; i += 1) {
+      pass(colorIdx[i], glazeFrame.body[i]);
     }
   }
 
   // ── 螺旋光带 + 金色小球 ──
   function strandPoint(strand, t, time) {
-    const u = 0.02 + t * 0.95;
-    const ang = t * TAU * strand.turns + strand.phase + time * SPIN;
-    const r = coneR(u) * 1.07 + 0.012;
+    const phase = t * TAU * strand.turns + strand.phase;
+    const ang = phase + time * SPIN;
+    const u = 0.027 + t * 0.94 + 0.009 * Math.sin(phase * 2) * (1 - t);
+    const r = VIEW.R * Math.pow(1 - u, 0.96) * 1.075 + 0.004;
     const p = project(Math.cos(ang) * r, u, Math.sin(ang) * r);
-    p.ang = ang;
+    p.slice = worldSlice(phase);
     return p;
   }
 
-  function garlandShow(time, t) {
-    if (reduced) return 1;
-    const reveal = smoothstep(T.garlandStart, T.garlandEnd, time);
-    if (reveal <= 0) return 0;
-    // 下段先沉下来，上段跟着收，整段是缓入缓出，不是匀速爬升
-    return smoothstep(t * 0.2, 0.58 + t * 0.42, reveal);
+  function garlandShow(reveal, t) {
+    // 从顶星沿着灯带逐圈向下点亮。
+    const start = (1 - t) * 0.76;
+    return smoothstep(start, start + 0.24, reveal);
   }
 
   function drawGarland(time) {
@@ -828,19 +914,25 @@
 
     for (const strand of strands) {
       let prev = null;
-      l.lineWidth = Math.max(0.7, strand.width * (m.treeUnit / 620));
+      l.lineWidth = Math.max(0.68, strand.width * (m.treeUnit / 520));
       for (let i = 0; i <= 420; i += 1) {
         const t = i / 420;
         const p = strandPoint(strand, t, time);
         if (prev) {
-          const show = garlandShow(time, t);
+          const show = garlandShow(reveal, t);
           if (show > 0) {
-            l.strokeStyle = glazeFrame.ribbon[worldSlice(p.ang)];
-            l.globalAlpha = strand.alpha * (0.1 + 0.72 * p.depth) * show;
+            l.strokeStyle = glazeFrame.ribbon[p.slice];
+            const light = (0.09 + 0.9 * smoothstep(0.22, 0.75, p.depth)) * show;
+            l.globalAlpha = strand.alpha * light * 0.77;
             l.beginPath();
             l.moveTo(prev.sx, prev.sy);
             l.lineTo(p.sx, p.sy);
             l.stroke();
+            if (i % 3 === 0) {
+              const s = m.treeUnit * (0.011 + 0.006 * Math.sin(i * 8.1 + time * 1.2));
+              l.globalAlpha = light * strand.alpha;
+              l.drawImage(glowGold, p.sx - s / 2, p.sy - s / 2, s, s);
+            }
           }
         }
         prev = p;
@@ -848,19 +940,16 @@
     }
 
     for (const b of balls) {
-      const show = garlandShow(time, b.t);
+      const show = garlandShow(reveal, b.t);
       if (show <= 0) continue;
       const p = strandPoint(strands[b.strand], b.t, time);
-      const r = m.treeUnit * 0.0058 * b.size * p.persp;
+      const r = m.treeUnit * 0.0054 * b.size * p.persp;
       const pulse = 0.86 + 0.14 * Math.sin(time * 2.1 + b.phase);
-      if (glow) {
-        const s = r * 7;
-        l.globalAlpha = 0.55 * show * pulse;
-        l.drawImage(glazeFrame.tint || glow, p.sx - s / 2, p.sy - s / 2, s, s);
-      }
+      const s = r * 10;
+      l.globalAlpha = (0.3 + p.depth * 0.45) * show * pulse;
+      l.drawImage(b.gold ? glowGold : glowWhite, p.sx - s / 2, p.sy - s / 2, s, s);
       l.globalAlpha = (0.35 + 0.6 * p.depth) * show;
-      const ws = worldSlice(p.ang);
-      l.fillStyle = b.gold ? glazeFrame.gold[ws] : glazeFrame.pearl[ws];
+      l.fillStyle = b.gold ? glazeFrame.gold[p.slice] : glazeFrame.pearl[p.slice];
       l.beginPath();
       l.arc(p.sx, p.sy, r, 0, TAU);
       l.fill();
@@ -873,97 +962,83 @@
     l.restore();
   }
 
-  // 光点沿螺旋上升时的高度。树的显现跟这个高度走，到顶后再留一点收尾。
+  function climbProgress(time) {
+    return smoothstep(T.traceStart, T.traceEnd, time);
+  }
+
+  // 最后一层也必须越过收拢阈值 0.36 和粒子的延迟。
   function leadHeight(time) {
-    if (reduced) return 1.2;
+    if (reduced) return 1.45;
     if (time <= T.traceStart) return -0.05;
-    const p = easeOut((time - T.traceStart) / (T.traceEnd - T.traceStart));
-    const climb = 0.015 + clamp(p, 0, 1) * 0.965;
-    const settle = smoothstep(T.traceEnd - 0.15, T.traceEnd + 0.45, time);
-    return climb + settle * 0.16;
+    const climb = 0.015 + climbProgress(time) * 0.985;
+    return climb + smoothstep(T.traceEnd - 0.25, T.traceEnd + 0.62, time) * 0.45;
   }
 
   // ── 开场：光球沿锥形螺旋画线 ──
   function tracer(t) {
-    const u = 0.015 + t * 0.965;
-    const ang = 0.8 + t * TAU * 4.6;
-    const r = coneR(u) * 1.12 + 0.018;
+    const u = 0.015 + t * 0.985;
+    const ang = VIEW.yaw + Math.PI / 2 + t * TAU * 4.25;
+    const r = VIEW.R * Math.pow(1 - u, 0.96) * 1.1;
     return { u, x: Math.cos(ang) * r, z: Math.sin(ang) * r };
   }
 
   function drawTracer(time) {
     if (reduced) return;
     const fade = 1 - smoothstep(T.traceEnd + 0.25, TRACE_FADE, time);
-    const progress = easeOut((time - T.traceStart) / (T.traceEnd - T.traceStart));
-    if (progress <= 0 && fade <= 0.01) return;
+    if (fade <= 0.01) return;
+    const progress = climbProgress(time);
     const l = lctx;
     l.save();
     l.globalCompositeOperation = 'lighter';
-    l.lineCap = 'round';
-    l.lineJoin = 'round';
 
-    if (progress > 0 && fade > 0.01) {
-      // 光尘留在原处慢慢淡去，让位给正在沉下来的光带
-      const c = glazeFrame.front;
-      const dust = `rgb(${(c[0] * 0.45 + 255 * 0.55) | 0},${(c[1] * 0.4 + 244 * 0.6) | 0},${(c[2] * 0.28 + 220 * 0.72) | 0})`;
-      const stamp = glazeFrame.tint || glow;
-      for (let i = 0; i <= 150; i += 1) {
-        const t = (i / 150) * progress;
-        const along = i / 150;
-        const q = tracer(t);
-        const p = project(q.x, q.u, q.z);
-        const s = m.treeUnit * (0.012 + along * 0.02) * p.persp;
-        l.globalAlpha = fade * (0.04 + 0.22 * along * along) * (0.4 + 0.6 * p.depth);
-        if (stamp) l.drawImage(stamp, p.sx - s / 2, p.sy - s / 2, s, s);
-        l.globalAlpha = fade * 0.16 * along;
-        l.fillStyle = dust;
-        l.beginPath();
-        l.arc(p.sx, p.sy, Math.max(0.6, s * 0.18), 0, TAU);
-        l.fill();
-      }
+    const steps = Math.ceil(progress * 480);
+    for (let i = 0; i < steps; i += 1) {
+      const t = i / 480;
+      const along = Math.max(0, 1 - (progress - t) * 5);
+      const q = tracer(t);
+      const p = project(q.x, q.u, q.z);
+      const s = m.treeUnit * (0.016 + along * 0.032) * p.persp;
+      l.globalAlpha = fade * (0.06 + 0.39 * along * along) * (0.4 + 0.6 * p.depth) * (1 - t * 0.75);
+      l.drawImage(glowGold, p.sx - s / 2, p.sy - s / 2, s, s);
     }
 
-    // 火花
-    const head = progress;
-    if (fade > 0.01) for (const s of sparkles) {
-      if (s.t > head) continue;
-      const age = (head - s.t) * (T.traceEnd - T.traceStart);
+    l.fillStyle = '#ffe1a1';
+    for (const s of sparkles) {
+      if (s.t > progress) continue;
+      const age = (progress - s.t) * (T.traceEnd - T.traceStart) + Math.max(0, time - T.traceEnd);
       const k = age / s.life;
       if (k >= 1) continue;
       const q = tracer(s.t);
       const p = project(q.x + s.ox + s.vx * age, q.u + s.oy + s.vy * age, q.z + s.oz);
       const tw = 0.6 + 0.4 * Math.sin(time * 9 + s.phase);
-      l.globalAlpha = s.alpha * 0.45 * (1 - k) * fade * tw;
-      const ang = 0.8 + s.t * TAU * 4.6;
-      l.fillStyle = glazeFrame.body[worldSlice(ang) * SLOTS + s.ci];
-      const size = s.size * (m.treeUnit / 620);
+      l.globalAlpha = s.alpha * 0.88 * (1 - k) * fade * tw;
+      const size = s.size * (m.treeUnit / 510);
       l.fillRect(p.sx, p.sy, size, size);
     }
 
     // 光球
     const orbIn = smoothstep(T.orbIn, T.orbIn + 0.35, time);
-    const center = project(0, 0.5, 0);
-    const q = tracer(Math.min(progress, 1));
+    const center = project(0, 0.105, 0);
+    const q = tracer(progress);
     const hp = project(q.x, q.u, q.z);
-    const tip = project(0, 1.03, 0);
-    const blend = smoothstep(T.traceStart - 0.22, T.traceStart + 0.18, time);
-    const toStar = smoothstep(T.traceEnd - 0.4, T.traceEnd + 0.55, time);
+    const tip = project(0, STAR_HEIGHT, 0);
+    const blend = smoothstep(T.traceStart - 0.48, T.traceStart, time);
+    const toStar = smoothstep(T.traceEnd - 0.22, T.traceEnd, time);
     const hx = center.sx + (hp.sx - center.sx) * blend;
     const hy = center.sy + (hp.sy - center.sy) * blend;
     const ox = hx + (tip.sx - hx) * toStar;
     const oy = hy + (tip.sy - hy) * toStar;
     const orbAlpha = orbIn * (1 - smoothstep(T.traceEnd - 0.05, T.traceEnd + 0.62, time));
-    if (orbAlpha > 0.01 && glow) {
+    if (orbAlpha > 0.01) {
       const rest = 1 - blend;
       const pulse = 0.94 + 0.06 * Math.sin(time * 3.2);
-      const stamp = glazeFrame.tint || glow;
       const shrink = 1 - toStar * 0.55;
-      const s = m.treeUnit * (0.22 - 0.06 * rest) * pulse * shrink;
+      const s = m.treeUnit * (0.24 - 0.04 * rest) * pulse * shrink;
       l.globalAlpha = orbAlpha * (0.55 - 0.18 * rest);
-      l.drawImage(stamp, ox - s / 2, oy - s / 2, s, s);
+      l.drawImage(glowGold, ox - s / 2, oy - s / 2, s, s);
       const core = m.treeUnit * (0.07 - 0.015 * rest) * shrink;
       l.globalAlpha = orbAlpha * 0.9;
-      l.drawImage(glowWhite || glow, ox - core / 2, oy - core / 2, core, core);
+      l.drawImage(glowWhite, ox - core / 2, oy - core / 2, core, core);
     }
     l.restore();
   }
@@ -983,130 +1058,125 @@
   }
 
   function drawStar(time) {
-    const alpha = reduced ? 1 : smoothstep(T.starAt, T.starAt + 0.8, time);
-    if (alpha <= 0.01 || !glow) return;
-    const p = project(0, 1.03 + (reduced ? 0 : Math.sin(time * 1.1) * 0.004), 0);
-    const outer = clamp(m.treeUnit * 0.02, 8, 15);
-    const born = Math.max(0, time - (T.traceEnd - 0.1));
-    const burst = reduced ? 0 : 1 + 0.5 * Math.exp(-born * 1.5);
+    const alpha = reduced ? 1 : smoothstep(T.starAt, T.starAt + 0.28, time);
+    if (alpha <= 0.01) return;
+    const p = project(0, STAR_HEIGHT, 0);
+    const outer = clamp(m.treeUnit * 0.03, 8, 22);
+    const born = Math.max(0, time - T.starAt);
+    const burst = reduced ? 1 : 1 + 0.64 * Math.exp(-Math.pow((born - 0.27) / 0.28, 2));
     const pulse = 0.92 + 0.08 * Math.sin(time * 2.2);
     const l = lctx;
     l.save();
     l.globalCompositeOperation = 'lighter';
     l.translate(p.sx, p.sy);
 
-    const halo = outer * 7.5 * burst;
-    l.globalAlpha = alpha * 0.75;
-    l.drawImage(glow, -halo / 2, -halo / 2, halo, halo);
+    const halo = outer * 8.5 * burst;
+    l.globalAlpha = alpha * 0.46;
+    l.drawImage(glowGold, -halo / 2, -halo / 2, halo, halo);
 
-    l.rotate(-0.22);
+    l.save();
+    l.rotate(-0.05);
     for (let i = 0; i < 8; i += 1) {
       l.rotate(Math.PI / 4);
-      const len = (i % 2 === 0 ? outer * 11 : outer * 5) * burst * pulse;
-      const c = glazeFrame.front;
-      const rr = (230 * 0.5 + c[0] * 0.5) | 0;
-      const gg = (236 * 0.5 + c[1] * 0.5) | 0;
-      const bb = (244 * 0.5 + c[2] * 0.5) | 0;
+      const len = (i % 2 === 0 ? outer * 2.9 : outer * 6.3) * burst * pulse;
       const ray = l.createLinearGradient(0, 0, len, 0);
       ray.addColorStop(0, 'rgba(255,252,246,0.95)');
-      ray.addColorStop(0.35, `rgba(${rr},${gg},${bb},0.4)`);
-      ray.addColorStop(1, `rgba(${rr},${gg},${bb},0)`);
+      ray.addColorStop(0.35, 'rgba(255,224,156,0.36)');
+      ray.addColorStop(1, 'rgba(255,200,120,0)');
       l.strokeStyle = ray;
-      l.lineWidth = i % 2 === 0 ? 1.35 : 0.8;
-      l.globalAlpha = alpha;
+      l.lineWidth = i % 2 === 0 ? 0.75 : 1;
+      l.globalAlpha = alpha * 0.85;
       l.beginPath();
-      l.moveTo(outer * 0.15, 0);
+      l.moveTo(outer * 0.74, 0);
       l.lineTo(len, 0);
       l.stroke();
     }
 
-    const c = glazeFrame.front;
+    l.restore();
     l.globalAlpha = alpha;
-    l.fillStyle = `rgb(${(255 * 0.9 + c[0] * 0.1) | 0},${(250 * 0.9 + c[1] * 0.1) | 0},${(244 * 0.9 + c[2] * 0.1) | 0})`;
-    starPath(outer * 0.78, outer * 0.32);
+    l.fillStyle = '#ffd783';
+    starPath(outer, outer * 0.43);
     l.fill();
     l.restore();
   }
 
-  // ── 烟花：更少、更远，落在画面右侧，颜色跟着当前釉色 ──
+  // ── 远处的烟花：牡丹的碎金、菊花的垂丝 ──
   const FIREWORK_SPOTS = [
-    [0.74, 0.14], [0.86, 0.2], [0.64, 0.11], [0.8, 0.26], [0.7, 0.18], [0.9, 0.15],
+    [0.76, 0.2, 1], [0.82, 0.24, 1.1], [0.71, 0.15, 0.74],
+    [0.78, 0.18, 0.94], [0.86, 0.22, 0.82], [0.69, 0.25, 0.88],
   ];
+  const FIREWORK_GAPS = [3.9, 2.35, 4.6, 2.05, 3.35, 5.2, 2.5, 3.7, 2.1, 4.4];
+  let nextFirework = T.fireworkStart;
 
-  function fireworkPalette() {
-    const c = glazeFrame ? glazeFrame.front : [232, 206, 150];
-    const lift = (k, bias) => [
-      Math.min(255, (c[0] * k + bias) | 0),
-      Math.min(255, (c[1] * k + bias * 0.85) | 0),
-      Math.min(255, (c[2] * k + bias * 0.55) | 0),
-    ];
-    return [c, lift(0.55, 120), lift(0.7, 40), lift(0.35, 188)];
+  function placeFirework(f) {
+    // 竖屏把花心放在顶星的右上方，按剩余天际线限制外缘。
+    const [u, v, size] = f.spot;
+    const narrow = clamp(1 - m.w / m.h, 0, 0.6);
+    f.x = m.w * Math.max(u, 0.71 + narrow * 0.1);
+    f.y = m.h * (v - 0.08 * narrow);
+    f.radius = Math.min(
+      Math.min(m.h, m.w) * 0.142 * size,
+      (m.w * 0.97 - f.x) * 0.92, (f.x - m.cx) * 0.66, f.y * 0.92
+    );
+    f.metrics = m;
   }
 
-  function spawnFirework(spot, index) {
+  function spawnFirework(spot, index, start) {
     const rand = mulberry32(9000 + index * 131);
-    const palette = fireworkPalette();
-    const rising = state.time < T.traceEnd + 0.35;
-    // 偶数是牡丹：花心填满、外缘参差。奇数是菊花：更长的丝，随后被重力拉下去。
     const chrys = index % 2 === 1;
-    const rays = rising ? 22 : (chrys ? 36 : 46);
-    const speed = m.unit * (rising ? 0.15 : chrys ? 0.27 : 0.21) * (0.88 + rand() * 0.16);
-    const x = spot[0] * m.w;
-    const y = spot[1] * m.h;
+    const tint = oklabToRgb(...jewelLab(glazeTurn(start * SPIN)));
+    const palette = [[255, 247, 223], [255, 221, 164], [247, 181, 112]].map((rgb) => {
+      const color = rgb.map((c, i) => Math.round(c * 0.86 + tint[i] * 0.14));
+      return `rgb(${color.join(',')})`;
+    });
     const particles = [];
-    const spin = rand() * TAU;
-    for (let ray = 0; ray < rays; ray += 1) {
-      const a = spin + (ray / rays) * TAU + (rand() - 0.5) * (chrys ? 0.11 : 0.2);
-      const sparks = chrys ? 2 + (rand() > 0.45 ? 1 : 0) : 4;
-      for (let k = 0; k < sparks; k += 1) {
-        const shell = chrys
-          ? 0.62 + rand() * 0.38
-          : 0.18 + Math.pow(rand(), 0.62) * 0.82;
-        const v = speed * shell * (rand() > 0.86 ? 1.16 : 1);
-        const life = (rising ? 1.5 : 2.15) + rand() * 0.4;
-        particles.push({
-          x, y,
-          vx: Math.cos(a) * v,
-          vy: Math.sin(a) * v,
-          life,
-          maxLife: life,
-          rgb: palette[Math.floor(rand() * palette.length)],
-          cover: chrys ? 0.58 + rand() * 0.22 : 0.42 + rand() * 0.22,
-          glitter: shell > 0.78,
-        });
+    function spark(angle, reach, trail) {
+      const life = (chrys ? 2.15 : 1.85) + rand() * 0.85 - (trail ? 0 : rand() * 0.5);
+      particles.push({
+        x: 0, y: 0, life, maxLife: life, trail,
+        dx: Math.cos(angle) * reach, dy: Math.sin(angle) * reach,
+        drag: 1.55 + rand() * 0.72, fall: 0.18 + rand() * 0.18,
+        color: palette[Math.floor(rand() * palette.length)],
+        phase: rand() * TAU, width: (trail ? 1.1 : 0.6) + rand() * 0.65,
+      });
+    }
+
+    // 主花瓣的亮点后面散落几粒速度略慢的火星，内层用短程散点填满。
+    const rays = chrys ? 29 : 42;
+    for (let i = 0; i < rays; i += 1) {
+      const angle = (i + rand() * 0.95) * TAU / rays;
+      const reach = 0.61 + rand() * 0.43;
+      spark(angle, reach, (chrys ? 0.74 : 0.27) + rand() * 0.28);
+      for (let k = 0; k < 2; k += 1) {
+        spark(angle + (rand() - 0.5) * 0.13, reach * (0.65 + 0.37 * rand()), 0);
       }
     }
-    fireworks.push({ x, y, age: 0, particles, distant: rising });
-  }
-
-  function fireworkAt(index) {
-    const pattern = [3.9, 2.15, 4.6, 1.55, 3.35, 5.2, 2.05, 3.7, 1.8, 4.4];
-    let t = T.fireworkStart;
-    for (let i = 0; i < index; i += 1) {
-      const gap = pattern[i % pattern.length];
-      t += i < 2 ? gap : gap * 0.76;
+    for (let i = 0; i < (chrys ? 32 : 58); i += 1) {
+      spark(rand() * TAU, 0.66 * Math.sqrt(rand()), 0);
     }
-    return t;
+    const flower = { spot, start, age: 0, particles };
+    placeFirework(flower);
+    fireworks.push(flower);
   }
 
-  function updateFireworks(dt) {
-    while (state.time >= fireworkAt(state.fireworkIndex) && state.fireworkIndex < 80) {
-      const i = state.fireworkIndex;
-      spawnFirework(FIREWORK_SPOTS[i % FIREWORK_SPOTS.length], i);
-      state.fireworkIndex += 1;
+  // 带空气阻力的抛物运动。直接按经过的秒数取样，拖尾不会随帧率变长或变短。
+  function sparkPosition(f, p, t, out) {
+    const progress = 1 - Math.exp(-p.drag * t);
+    out.x = f.x + f.radius * p.dx * progress;
+    out.y = f.y + f.radius * (p.dy * progress + p.fall * (t - progress / p.drag));
+  }
+
+  function updateFireworks() {
+    if (reduced) return;
+    while (state.time >= nextFirework) {
+      const i = state.fireworkIndex++;
+      spawnFirework(FIREWORK_SPOTS[i % FIREWORK_SPOTS.length], i, nextFirework);
+      nextFirework += FIREWORK_GAPS[i % FIREWORK_GAPS.length];
     }
     for (let i = fireworks.length - 1; i >= 0; i -= 1) {
       const f = fireworks[i];
-      f.age += dt;
-      const damp = Math.exp(-0.5 * dt);
-      const grav = m.unit * 0.085 * dt;
-      for (const p of f.particles) {
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.vx *= damp;
-        p.vy = p.vy * damp + grav;
-        p.life -= dt;
-      }
+      f.age = state.time - f.start;
+      for (const p of f.particles) p.life = p.maxLife - f.age;
       if (f.particles.every((p) => p.life <= 0)) fireworks.splice(i, 1);
     }
   }
@@ -1116,45 +1186,51 @@
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    const stamp = glazeFrame && glazeFrame.tint ? glazeFrame.tint : glow;
+    const tail = {}, mid = {};
     for (const f of fireworks) {
-      if (f.age < 1.05) {
-        const a = 1 - f.age / 1.05;
-        const s = m.unit * (f.distant ? 0.1 : 0.16) * (0.7 + f.age * 1.1);
-        ctx.globalAlpha = a * 0.8;
-        if (stamp) ctx.drawImage(stamp, f.x - s / 2, f.y - s / 2, s, s);
-        ctx.globalAlpha = a * 0.9;
-        ctx.fillStyle = '#fff8ee';
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, (f.distant ? 1.3 : 2.1) * (0.45 + a), 0, TAU);
-        ctx.fill();
+      if (f.metrics !== m) placeFirework(f);
+      const scale = clamp(f.radius / 90, 0.86, 1.35);
+      const light = 1 - smoothstep(0, 1.25, f.age);
+      if (light > 0) {
+        const size = f.radius * (0.24 + f.age * 0.48);
+        const haze = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, size);
+        haze.addColorStop(0, 'rgba(255,224,171,0.62)');
+        haze.addColorStop(0.35, 'rgba(252,172,100,0.21)');
+        haze.addColorStop(1, 'rgba(249,157,90,0)');
+        ctx.globalAlpha = light;
+        ctx.fillStyle = haze;
+        ctx.fillRect(f.x - size, f.y - size, size * 2, size * 2);
       }
       for (const p of f.particles) {
         if (p.life <= 0) continue;
-        const lifeK = clamp(p.life / p.maxLife, 0, 1);
-        const speed = Math.hypot(p.vx, p.vy) || 1;
-        const dx = p.x - f.x;
-        const dy = p.y - f.y;
-        const dist = Math.hypot(dx, dy);
-        const len = Math.min(dist * p.cover, speed * 0.42);
-        const x0 = p.x - (p.vx / speed) * len;
-        const y0 = p.y - (p.vy / speed) * len;
-        const tw = p.glitter && f.age > 1.05 ? 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(f.age * 14 + p.x * 0.7)) : 1;
-        const alpha = lifeK * tw * (f.distant ? 0.7 : 0.92);
-        const [r, g, b] = p.rgb;
-        const grad = ctx.createLinearGradient(x0, y0, p.x, p.y);
-        grad.addColorStop(0, `rgba(${r},${g},${b},0)`);
-        grad.addColorStop(0.5, `rgba(${r},${g},${b},${(alpha * 0.75).toFixed(3)})`);
-        grad.addColorStop(1, lifeK > 0.62
-          ? `rgba(255,248,236,${alpha.toFixed(3)})`
-          : `rgba(${r},${g},${b},${alpha.toFixed(3)})`);
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = f.distant ? 1.05 : 1.45;
-        ctx.globalAlpha = 1;
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
+        sparkPosition(f, p, f.age, p);
+        const fade = smoothstep(0, 0.71, p.life / p.maxLife);
+        const twinkle = 0.72 + 0.28 * Math.sin(f.age * 13 + p.phase);
+        const size = p.width * scale;
+        if (p.trail) {
+          const length = Math.min(f.age * 0.9, p.trail);
+          sparkPosition(f, p, f.age - length, tail);
+          sparkPosition(f, p, f.age - length * 0.5, mid);
+          // 让二次曲线经过真实轨迹的中点，尤其保留火星到达最高点时的转折。
+          const grad = ctx.createLinearGradient(tail.x, tail.y, p.x, p.y);
+          grad.addColorStop(0, 'rgba(229,150,83,0)');
+          grad.addColorStop(1, p.color);
+          ctx.strokeStyle = grad;
+          ctx.globalAlpha = 0.86 * fade;
+          ctx.lineWidth = size * 0.68;
+          ctx.beginPath();
+          ctx.moveTo(tail.x, tail.y);
+          ctx.quadraticCurveTo(
+            2 * mid.x - (tail.x + p.x) * 0.5, 2 * mid.y - (tail.y + p.y) * 0.5,
+            p.x, p.y
+          );
+          ctx.stroke();
+          ctx.globalAlpha = 0.45 * fade * twinkle;
+          ctx.drawImage(glowGold, p.x - size * 3, p.y - size * 3, size * 6, size * 6);
+        }
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = fade * twinkle;
+        ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
       }
     }
     ctx.restore();
@@ -1164,7 +1240,7 @@
   function composite() {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.drawImage(layer, 0, 0, m.w, m.h);
+    ctx.drawImage(layer, m.inset, 0, m.strip, m.h);
 
     bctxA.clearRect(0, 0, bloomA.width, bloomA.height);
     bctxA.drawImage(layer, 0, 0, bloomA.width, bloomA.height);
@@ -1173,61 +1249,50 @@
 
     ctx.imageSmoothingEnabled = true;
     ctx.globalAlpha = 0.5;
-    ctx.drawImage(bloomA, 0, 0, m.w, m.h);
+    ctx.drawImage(bloomA, m.inset, 0, m.strip, m.h);
     ctx.globalAlpha = 0.42;
-    ctx.drawImage(bloomB, 0, 0, m.w, m.h);
+    ctx.drawImage(bloomB, m.inset, 0, m.strip, m.h);
     ctx.restore();
   }
 
-  // 树在水面上的一层短倒影，按条带错开，像轻轻的涟漪
+  // 从前缘往下倒序采样树冠。波峰反光，波谷留暗，让远离树根的倒影逐渐碎开。
   function drawTreeReflection(time) {
     const reveal = reduced ? 1 : smoothstep(1.6, 4.4, time);
     if (reveal <= 0.02) return;
-    const top = project(0, 1.02, 0);
-    const base = project(0, 0.0, 0);
-    const span = base.sy - top.sy;
-    if (span < 20) return;
-    const half = m.treeUnit * 0.7;
-    const x = m.cx - half;
-    const srcX = x * dpr;
-    const srcW = half * 2 * dpr;
-    const srcY = top.sy * dpr;
-    const srcH = span * dpr;
-    const refH = Math.min(span * 0.32, m.h * 0.14);
-    const refTop = base.sy + m.h * 0.012;
-    const strips = 16;
+    if (reduced) time = 0;
+    const { contactY, reflectionH } = lake;
+    const span = contactY - project(0, STAR_HEIGHT, 0).sy;
+    const strips = clamp(Math.round(reflectionH * 0.67), 32, 156);
+    const ratio = bloomA.height / m.h;
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, m.horizon, m.w, m.h - m.horizon);
-    ctx.clip();
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < strips; i += 1) {
-      const t0 = i / strips;
-      const t1 = (i + 1) / strips;
-      const sy = srcY + srcH * t0;
-      const sh = srcH * (t1 - t0) + 1;
-      const dy = refTop + refH * (1 - t1);
-      const dh = refH / strips + 0.6;
-      const ripple = Math.sin(time * 0.85 + i * 0.72) * (1.2 + (1 - t0) * 3.5);
-      const fade = (1 - t0) * (1 - t0);
-      ctx.globalAlpha = reveal * 0.22 * fade;
-      ctx.drawImage(layer, srcX, sy, srcW, sh, x + ripple, dy, half * 2, dh);
+      const t = i / strips;
+      const swell = Math.sin(i * 0.44 - time * 1.35);
+      const wave = Math.sin(i * 2.18 + swell * 2 + time * 0.7);
+      const dx = (swell + wave) * (2 + t * 19);
+      const sy = contactY - span * t + wave * (2 + t * 16);
+      const dy = contactY + reflectionH * t;
+      const dh = reflectionH / strips;
+      ctx.globalAlpha = reveal * (1 - t) ** 2 * (0.59 + 0.37 * wave);
+      ctx.drawImage(bloomA, 0, sy * ratio, bloomA.width, 1,
+        m.inset + dx, dy, m.strip, dh * (1 - t * 0.6));
     }
+    drawRipples(lake.warm, lake.gold, time, reveal);
     ctx.restore();
   }
 
   function draw(time) {
     if (!m) return;
-    updateGlaze(time);
     updateCodeScroll(time);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lctx.clearRect(0, 0, m.w, m.h);
+    lctx.setTransform(dpr, 0, 0, dpr, -m.inset * dpr, 0);
+    lctx.clearRect(m.inset, 0, m.strip, m.h);
 
     drawSky(time);
+    drawFireworks();
     drawForest();
     drawWater(time);
-    drawFireworks();
     drawBaseGlow(time, reduced ? 1 : smoothstep(4.4, 7.0, time));
 
     drawTreeHaze(time);
@@ -1242,70 +1307,11 @@
   }
 
   // ── 左侧代码层 ──
+  // 从实际绘制函数取片段，让左栏跟着场景代码一起更新。
   const CODE_LINES = [
-    "import * as THREE from 'three';",
-    '',
-    'const TAU = Math.PI * 2;',
-    'const HEIGHT = 15.0;',
-    'const LAYERS = 12;',
-    'const POINTS = 32000;',
-    '',
-    '// scene setup',
-    'function createScene() {',
-    '  const scene = new THREE.Scene();',
-    '  const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 1000);',
-    '  camera.position.set(0, 6.4, 23.5);',
-    '  camera.lookAt(0, 7.2, 0);',
-    '  return { scene, camera };',
-    '}',
-    '',
-    '// tree body: layered cone, hollow inside',
-    'function createTree(count = POINTS) {',
-    '  const points = [];',
-    '  for (let i = 0; i < count; i++) {',
-    '    const tier = Math.floor(Math.random() * LAYERS);',
-    '    const h = (tier + Math.random()) / LAYERS;',
-    '    const a = Math.random() * TAU;',
-    '    const r = 6.2 * Math.pow(1 - h, 0.9);',
-    '    points.push(',
-    '      Math.cos(a) * r,',
-    '      h * HEIGHT,',
-    '      Math.sin(a) * r',
-    '    );',
-    '  }',
-    '  return points;',
-    '}',
-    '',
-    '// thin spiral light bands',
-    'function garland(t, turns = 6.4) {',
-    '  const h = 0.02 + t * 0.95;',
-    '  const a = t * TAU * turns;',
-    '  const r = 6.2 * Math.pow(1 - h, 0.9) * 1.07;',
-    '  return [Math.cos(a) * r, h * HEIGHT, Math.sin(a) * r];',
-    '}',
-    '',
-    'function glow(p, time) {',
-    '  const pulse = 0.84 + 0.16 * Math.sin(time * 1.7 + p.phase);',
-    '  return p.color * pulse;',
-    '}',
-    '',
-    'function firework(x, y, seed) {',
-    '  for (let i = 0; i < 200; i++) {',
-    '    const a = (i / 200) * TAU;',
-    '    const v = 0.4 + Math.random() * 0.7;',
-    '    addSpark(x, y, Math.cos(a) * v, Math.sin(a) * v);',
-    '  }',
-    '}',
-    '',
-    'function render(scene, time) {',
-    '  scene.add(createTree(), createStars(210));',
-    '  scene.garlands = [garland(0), garland(Math.PI)];',
-    '  scene.bloom = glow(scene, time);',
-    '  return scene;',
-    '}',
-    '',
-    'loop(render); // Merry Christmas',
-  ];
+    tracer, climbProgress, leadHeight, strandPoint, garlandShow, starPath,
+    sparkPosition, draw, drawSnow, drawSky,
+  ].map((fn) => fn.toString().replace(/\n  /g, '\n')).join('\n\n').split('\n');
 
   function escapeHtml(s) {
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1315,15 +1321,12 @@
     const idx = line.indexOf('//');
     const code = idx >= 0 ? line.slice(0, idx) : line;
     const comment = idx >= 0 ? line.slice(idx) : '';
-    const strings = [];
-    let out = escapeHtml(code).replace(/(['"`])(?:\\.|(?!\1).)*\1/g, (s) => {
-      strings.push(s);
-      return `\u0000${strings.length - 1}\u0000`;
+    // 单次扫描，避免再给字符串内容里的数字和关键词着色。
+    const tokens = /('[^']*')|\b(const|let|function|return|for|if|new|else|of)\b|\b([A-Za-z_]\w*)(?=\()|\b(\d+(?:\.\d+)?)\b/g;
+    let out = escapeHtml(code).replace(tokens, (word, str, kw, fn) => {
+      const cls = str ? 'str' : kw ? 'kw' : fn ? 'fn' : 'num';
+      return `<span class="${cls}">${word}</span>`;
     });
-    out = out.replace(/\b(const|let|function|return|for|if|new|import|from|class)\b/g, '<span class="kw">$1</span>');
-    out = out.replace(/\b([A-Za-z_]\w*)(?=\()/g, '<span class="fn">$1</span>');
-    out = out.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="num">$1</span>');
-    out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => `<span class="str">${strings[Number(i)]}</span>`);
     if (comment) out += `<span class="cm">${escapeHtml(comment)}</span>`;
     return out || '&nbsp;';
   }
@@ -1339,68 +1342,39 @@
     ).join('\n') + '\n';
     pre.innerHTML = copy + copy;
     codeReel = { el: pre, span: 0 };
-    requestAnimationFrame(() => { codeReel.span = pre.scrollHeight / 2; });
   }
 
   function updateCodeScroll(time) {
-    if (!codeReel || !codeReel.span) return;
-    const y = reduced ? 0 : (time * 18) % codeReel.span;
-    codeReel.el.style.transform = `translate3d(0, ${(-y).toFixed(2)}px, 0)`;
+    if (!codeReel || !codeReel.span || reduced) return;
+    // 点星后从 18px/s 平滑降至 3px/s，避免换速时位置跳动。
+    const elapsed = Math.max(0, time - T.starAt);
+    const distance = 18 * Math.min(time, T.starAt) + 3 * elapsed + 18 * (1 - Math.exp(-elapsed / 1.2));
+    codeReel.el.style.transform = `translateY(${-(distance % codeReel.span)}px)`;
   }
 
-  let merryLetters = [];
-  let merryEl = null;
-
-  function initText() {
-    const el = document.getElementById('merry');
-    if (!el) return;
-    merryEl = el;
-    let letter = 0;
-    el.innerHTML = Array.from('Merry Christmas').map((ch) => {
-      if (ch === ' ') return '<span class="gap"> </span>';
-      letter += 1;
-      return `<span style="--i:${letter}">${ch}</span>`;
-    }).join('');
-    merryLetters = Array.from(el.querySelectorAll('span:not(.gap)'));
-  }
+  const pen = document.getElementById('pen');
+  const greeting = document.getElementById('greeting');
 
   function updateText(time) {
-    let ink = 0;
-    const n = merryLetters.length;
-    const mid = (n - 1) / 2;
-    for (let i = 0; i < n; i += 1) {
-      const dist = mid <= 0 ? 0 : Math.abs(i - mid) / mid;
-      const start = T.textStart + dist * T.textStep;
-      const k = reduced ? 1 : clamp((time - start) / 1.05, 0, 1);
-      const e = k * k * (3 - 2 * k);
-      if (e > ink) ink = e;
-      const st = merryLetters[i].style;
-      st.opacity = e.toFixed(3);
-      st.transform = `translateY(${((1 - e) * 16).toFixed(1)}px) scale(${(0.94 + 0.06 * e).toFixed(3)})`;
+    if (!reduced && time < T.textStart) return;
+    if (reduced || time >= T.textEnd) {
+      if (greeting.hasAttribute('mask')) greeting.removeAttribute('mask');
+      return;
     }
-    if (merryEl && glazeFrame) {
-      const c = glazeFrame.front;
-      const sheen = [
-        Math.min(255, (c[0] * 0.62 + 248 * 0.38) | 0),
-        Math.min(255, (c[1] * 0.48 + 236 * 0.52) | 0),
-        Math.min(255, (c[2] * 0.32 + 214 * 0.68) | 0),
-      ];
-      merryEl.style.setProperty('--ink', ink.toFixed(3));
-      merryEl.style.setProperty('--sheen', `rgb(${sheen[0]},${sheen[1]},${sheen[2]})`);
-    }
+    const progress = (time - T.textStart) / (T.textEnd - T.textStart);
+    const ink = 0.6 * progress + 0.4 * smoothstep(0, 1, progress);
+    pen.setAttribute('stroke-dashoffset', 1 - ink);
   }
 
   // ── 主循环 ──
   function update(dt) {
-    if (quality.frozen) return;
     state.time += reduced ? dt * 0.25 : dt;
-    if (m) updateGlaze(state.time);
-    updateFireworks(dt);
+    updateGlaze(state.time);
+    updateFireworks();
 
     // 自适应：帧时间过长时降低绘制密度
     quality.acc += dt;
     quality.frames += 1;
-    if (quality.locked) return;
     if (quality.frames >= 45) {
       const avg = quality.acc / quality.frames;
       if (avg > 0.024 && quality.stride < 3) quality.stride += 1;
@@ -1420,19 +1394,26 @@
     draw(state.time);
   }
 
-  const SEEK = parseFloat(new URLSearchParams(location.search).get('t') || '0') || 0;
+  const SEEK = Number(new URLSearchParams(location.search).get('t'));
 
   function init() {
     glow = makeGlow();
-    glowWhite = makeWhiteGlow();
+    glowWhite = makeLightGlow();
+    glowGold = makeLightGlow(true);
     initCodePanel();
-    initText();
     resize();
-    if (SEEK > 0) {
-      // 调试用：直接跳到指定时间点（按 1/30 秒步进预演，保证烟花等状态一致）
-      quality.locked = true;
-      for (let s = 0; s < SEEK; s += 1 / 30) update(1 / 30);
-      quality.frozen = true;
+    // 烟花按绝对时间采样。定格预览时仅计算可能还亮着的几朵。
+    if (Number.isFinite(SEEK) && SEEK > 0 && SEEK < Number.MAX_SAFE_INTEGER) {
+      const period = FIREWORK_GAPS.reduce((sum, gap) => sum + gap, 0);
+      const cycles = Math.max(0, Math.floor((SEEK - T.fireworkStart - 3) / period));
+      nextFirework += cycles * period;
+      state.fireworkIndex = cycles * FIREWORK_GAPS.length;
+      state.time = SEEK;
+      updateGlaze(SEEK);
+      updateFireworks();
+      draw(SEEK);
+      window.addEventListener('resize', () => { resize(); draw(SEEK); });
+      return;
     }
     window.addEventListener('resize', resize);
     requestAnimationFrame(frame);
