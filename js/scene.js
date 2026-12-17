@@ -36,6 +36,11 @@
 
   const state = { time: 0, fireworkIndex: 0 };
   const fireworks = [];
+  const input = { x: 0, y: 0, near: false, strength: 0, drag: null, spin: 0, velocity: 0 };
+  let paused = false;
+  let wishAt = -Infinity;
+  let launchAt = -Infinity;
+  let launches = 0;
   const quality = { stride: 1, acc: 0, frames: 0, stable: 0, interval: 1 / 60 };
   let dpr = 1;
   let m = null;
@@ -165,7 +170,9 @@
     const phase = clock - COLOR_BEATS[step] + 2.5;
     const delay = 0.2 + height + 0.18 * Math.sin(angle + height * TAU);
     const amount = smoothstep(delay, delay + 1.1, phase);
-    return mixLab(PALETTE[step], PALETTE[(step + 1) % PALETTE.length], amount);
+    const color = mixLab(PALETTE[step], PALETTE[(step + 1) % PALETTE.length], amount);
+    const age = time - wishAt;
+    return age < 5 ? mixLab(color, PALETTE[1], smoothstep(0.65, 1.8, age) * (1 - smoothstep(3, 5, age))) : color;
   }
 
   function worldSlice(angle) {
@@ -177,7 +184,7 @@
   let glazeFrame = null;
 
   function updateGlaze(time) {
-    const rot = time * SPIN;
+    const rot = time * SPIN + input.spin;
     if (!glazeFrame) {
       glazeFrame = {
         rot: 0,
@@ -494,7 +501,7 @@
     haze.width = bloomB.width = Math.max(2, Math.floor(m.strip / 8));
     haze.height = bloomB.height = Math.max(2, Math.floor(h / 8));
     buildWorld();
-    if (codeReel) codeReel.span = codeReel.el.scrollHeight / 2;
+    if (codeReel) codeReel.current = null;
   }
 
   // ── 背景：夜空 / 星 / 极光 / 森林 / 湖面 ──
@@ -853,6 +860,7 @@
 
   function drawTree(time) {
     const stride = quality.stride;
+    const radius2 = clamp(m.treeUnit * 0.14, 40, 88) ** 2;
     const cyaw = Math.cos(VIEW.yaw);
     const syaw = Math.sin(VIEW.yaw);
     const cp = Math.cos(VIEW.pitch);
@@ -867,7 +875,9 @@
     const seedLight = reduced ? 0 : smoothstep(0.32, 1.32, time);
     const hold = reduced ? 0 : smoothstep(T.starAt - 0.4, T.starAt, time)
       * (1 - smoothstep(T.starAt, T.starAt + 0.5, time));
-    const bright = reduced ? 1 : 0.68 + 0.32 * smoothstep(4.65, 6.65, time);
+    const wishing = time - wishAt;
+    const bright = (reduced ? 1 : 0.68 + 0.32 * smoothstep(4.65, 6.65, time))
+      * (1 - 0.35 * smoothstep(0, 0.54, wishing) * (1 - smoothstep(0.54, 1, wishing)));
     const waveAge = time - T.starAt;
     const sweep = !reduced && waveAge >= 0 && waveAge < 0.94;
     const waveHeight = 1.14 - 1.32 * waveAge / 0.94;
@@ -911,8 +921,19 @@
         const y1 = (cy * cp + cY) * m.treeHeight - z1 * sp * unit;
         const z2 = cy * sp + z1 * cp;
         const persp = focal / (focal - z2);
-        const sx = cx + x1 * unit * persp;
-        const sy = baseY - y1 * persp;
+        let sx = cx + x1 * unit * persp;
+        let sy = baseY - y1 * persp;
+        if (input.strength > 0.01) {
+          const dx = sx - input.x;
+          const dy = sy - input.y;
+          const distance2 = dx * dx + dy * dy;
+          if (distance2 < radius2) {
+            const influence = input.strength * (1 - distance2 / radius2) ** 2;
+            sx += dx * influence * 0.42;
+            sy += dy * influence * 0.42;
+            ap *= 1 + influence * 1.7;
+          }
+        }
         const depth = clamp((z2 + 0.6) / 1.2, 0, 1);
 
         const tw = 0.56 + 0.44 * Math.sin(time * P.sp[i] + P.ph[i]);
@@ -951,7 +972,7 @@
   // ── 螺旋光带 + 金色小球 ──
   function strandPoint(strand, t, time) {
     const phase = t * TAU * strand.turns + strand.phase;
-    const ang = phase + time * SPIN;
+    const ang = phase + glazeFrame.rot;
     const u = 0.027 + t * 0.94 + 0.009 * Math.sin(phase * 2) * (1 - t);
     const r = VIEW.R * Math.pow(1 - u, 0.96) * 1.075 + 0.004;
     const p = project(Math.cos(ang) * r, u, Math.sin(ang) * r);
@@ -1258,6 +1279,13 @@
   function placeFirework(f) {
     // 竖屏把花心放在顶星的右上方，按剩余天际线限制外缘。
     const [u, v, size] = f.spot;
+    if (f.manual) {
+      f.x = u * m.w;
+      f.y = v * m.h;
+      f.radius = Math.min(m.w, m.h) * 0.135 * size;
+      f.metrics = m;
+      return;
+    }
     const narrow = clamp(1 - m.w / m.h, 0, 0.6);
     f.x = m.w * Math.max(u, 0.71 + narrow * 0.1);
     if (m.portrait > 0.4 && f.left) f.x = m.w - f.x;
@@ -1269,7 +1297,7 @@
     f.metrics = m;
   }
 
-  function spawnFirework(spot, index, start) {
+  function spawnFirework(spot, index, start, manual = false) {
     const rand = mulberry32(9000 + index * 131);
     const chrys = index % 2 === 1;
     const tint = oklabToRgb(...waveColor(start, 0.5, 0));
@@ -1302,7 +1330,10 @@
     for (let i = 0; i < (chrys ? 32 : 58); i += 1) {
       spark(rand() * TAU, 0.66 * Math.sqrt(rand()), 0);
     }
-    const flower = { spot, start, age: 0, particles, left: index % 2 === 1, reflection: palette[1] };
+    const flower = {
+      spot, start, manual, age: state.time - start, particles,
+      left: index % 2 === 1, reflection: palette[1],
+    };
     placeFirework(flower);
     fireworks.push(flower);
   }
@@ -1315,15 +1346,16 @@
   }
 
   function updateFireworks() {
-    if (reduced) return;
-    while (state.time + ROCKET_TIME >= nextFirework) {
+    while (!reduced && state.time + ROCKET_TIME >= nextFirework) {
       const i = state.fireworkIndex++;
       spawnFirework(FIREWORK_SPOTS[i % FIREWORK_SPOTS.length], i, nextFirework);
       nextFirework += FIREWORK_GAPS[i % FIREWORK_GAPS.length];
     }
     for (let i = fireworks.length - 1; i >= 0; i -= 1) {
       const f = fireworks[i];
-      f.age = state.time - f.start;
+      const age = state.time - f.start;
+      if (f.age < 0 && age >= 0) distantBoom();
+      f.age = age;
       for (const p of f.particles) p.life = p.maxLife - f.age;
       if (f.particles.every((p) => p.life <= 0)) fireworks.splice(i, 1);
     }
@@ -1503,6 +1535,7 @@
     }
     drawStarWave(time);
     drawStar(time);
+    drawWish(time - wishAt);
     composite();
     drawTreeReflection(time);
     updateText(time);
@@ -1512,8 +1545,8 @@
   // ── 左侧代码层 ──
   // 从实际绘制函数取片段，让左栏跟着场景代码一起更新。
   const CODE_LINES = [
-    tracer, climbProgress, waveColor, strandPoint, garlandShow, starPath,
-    sparkPosition, draw, drawSnow, drawSky,
+    tracer, climbProgress, starPath, strandPoint, garlandShow, updateText,
+    sparkPosition, waveColor, drawWish, draw, drawSnow, drawSky,
   ].map((fn) => fn.toString().replace(/\n  /g, '\n')).join('\n\n').split('\n');
 
   function escapeHtml(s) {
@@ -1539,20 +1572,27 @@
   function initCodePanel() {
     const pre = document.getElementById('codeLines');
     if (!pre) return;
-    // 渲染两份相同内容，滚动一份高度后归零即可无缝循环
-    const copy = CODE_LINES.map((line, i) =>
-      `<span class="ln">${String(i + 1).padStart(2, '0')}</span>  ${highlight(line)}`
-    ).join('\n') + '\n';
-    pre.innerHTML = copy + copy;
-    codeReel = { el: pre, span: 0 };
+    pre.innerHTML = CODE_LINES.map((line, i) =>
+      `<span><span class="ln">${String(i + 1).padStart(2, '0')}</span>  ${highlight(line)}</span>`
+    ).join('\n');
+    codeReel = { el: pre, current: null };
   }
 
   function updateCodeScroll(time) {
-    if (!codeReel || !codeReel.span || reduced) return;
-    // 点星后从 18px/s 平滑降至 3px/s，避免换速时位置跳动。
-    const elapsed = Math.max(0, time - T.starAt);
-    const distance = 18 * Math.min(time, T.starAt) + 3 * elapsed + 18 * (1 - Math.exp(-elapsed / 1.2));
-    codeReel.el.style.transform = `translateY(${-(distance % codeReel.span)}px)`;
+    if (!codeReel || reduced) return;
+    const name = time - wishAt < 3 ? 'drawWish'
+      : fireworks.some(f => f.age >= -0.55 && f.age < 0.9) ? 'sparkPosition'
+      : time < T.traceStart ? 'tracer' : time < T.starAt - 0.32 ? 'climbProgress'
+      : time < T.garlandStart ? 'starPath' : time < T.textStart ? 'strandPoint'
+      : time < T.textEnd ? 'updateText' : 'waveColor';
+    if (codeReel.current === name) return;
+    const { el } = codeReel;
+    codeReel.current = name;
+    el.querySelector('.active')?.classList.remove('active');
+    const index = CODE_LINES.findIndex(line => line.startsWith(`function ${name}(`));
+    el.children[index].classList.add('active');
+    const height = parseFloat(getComputedStyle(el).lineHeight);
+    el.style.transform = `translateY(-${Math.max(0, index - 6) * height}px)`;
   }
 
   const pen = document.getElementById('pen');
@@ -1569,9 +1609,295 @@
     pen.setAttribute('stroke-dashoffset', 1 - ink);
   }
 
+  function drawWish(age) {
+    if (age < 0 || age > 3.2) return;
+    const star = project(0, STAR_HEIGHT, 0);
+    const u = m.treeUnit;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const pulse = smoothstep(0, 0.62, age) * (1 - smoothstep(0.62, 1.7, age));
+    const halo = u * (0.18 + 0.53 * pulse);
+    ctx.globalAlpha = pulse * 0.68;
+    ctx.drawImage(glowGold, star.sx - halo / 2, star.sy - halo / 2, halo, halo);
+    if (!reduced) {
+      if (age > 0.62) drawStarWave(T.starAt + age - 0.62);
+      for (let i = 0; i < 115; i++) {
+        const s = sparkles[i];
+        const gather = 1 - smoothstep(0, 0.48 + s.t * 0.23, age);
+        const drift = Math.max(0, age - 0.62);
+        const x = star.sx + u * Math.cos(s.phase + gather) * (gather * s.t * 0.45 + drift * 0.19);
+        const y = star.sy + m.treeHeight * (s.t * gather - drift * (0.03 + s.t * 0.17));
+        const size = u * 0.014 * s.size;
+        ctx.globalAlpha = smoothstep(0, 0.25, age) * (1 - smoothstep(0.72, 2.6, age)) * s.alpha;
+        ctx.drawImage(glowGold, x - size / 2, y - size / 2, size, size);
+      }
+      const t = clamp((age - 1.08) / 1.65, 0, 1);
+      const x = m.w * (0.19 + t * 0.67);
+      const y = m.h * (0.015 + t * t * 0.21);
+      const trail = ctx.createLinearGradient(x - u * 0.32, y - u * 0.1, x, y);
+      trail.addColorStop(0, 'transparent');
+      trail.addColorStop(1, '#fff0cb');
+      ctx.globalAlpha = Math.sin(t * Math.PI);
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x - u * 0.32, y - u * 0.1);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.drawImage(glowGold, x - 16, y - 16, 32, 32);
+    }
+    ctx.restore();
+  }
+
+  const player = document.getElementById('player');
+  const score = document.getElementById('score');
+  const sound = document.getElementById('sound');
+  const play = document.getElementById('play');
+  let audioContext, hideTimer, hintTimer;
+  let audible = false;
+
+  const voices = new Set();
+  let noise;
+
+  function createSoundscape() {
+    audioContext = new AudioContext();
+    const rate = audioContext.sampleRate;
+    noise = audioContext.createBuffer(1, rate * 5, rate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    // 滤过的风声保持在配乐下方，缓慢改变明暗。
+    const wind = audioContext.createBufferSource();
+    wind.buffer = noise;
+    wind.loop = true;
+    const filter = audioContext.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 490;
+    const breeze = audioContext.createOscillator();
+    const range = audioContext.createGain();
+    breeze.frequency.value = 0.085;
+    range.gain.value = 175;
+    breeze.connect(range).connect(filter.frequency);
+    const volume = audioContext.createGain();
+    volume.gain.value = 0.036;
+    wind.connect(filter).connect(volume).connect(audioContext.destination);
+    breeze.start();
+    wind.start();
+  }
+
+  function playVoice(source, start, duration) {
+    voices.add(source);
+    source.onended = () => voices.delete(source);
+    source.start(start);
+    source.stop(start + duration);
+  }
+
+  function distantBoom() {
+    if (!audible || !audioContext || paused || document.hidden) return;
+    const start = audioContext.currentTime + 0.12;
+    const burst = audioContext.createBufferSource();
+    burst.buffer = noise;
+    const filter = audioContext.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(700, start);
+    filter.frequency.exponentialRampToValueAtTime(95, start + 0.55);
+    const gain = audioContext.createGain();
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(0.42, start + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 1.1);
+    burst.connect(filter).connect(gain).connect(audioContext.destination);
+    playVoice(burst, start, 1.12);
+  }
+
+  function chime(notes, level = 0.048) {
+    if (!audible || !audioContext || paused || document.hidden) return;
+    notes.forEach((hz, i) => {
+      const start = audioContext.currentTime + i * 0.12;
+      const tone = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      tone.frequency.value = hz;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(level, start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.2);
+      tone.connect(gain).connect(audioContext.destination);
+      playVoice(tone, start, 1.21);
+    });
+  }
+
+  function hint(text) {
+    const el = document.getElementById('hint');
+    clearTimeout(hintTimer);
+    el.textContent = text;
+    hintTimer = setTimeout(() => { el.textContent = ''; }, 3000);
+  }
+
+  function showPlayer() {
+    clearTimeout(hideTimer);
+    player.classList.remove('idle');
+    if (!paused) hideTimer = setTimeout(() => player.classList.add('idle'), 2600);
+  }
+
+  function toggleButton(button, on) {
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+  }
+
+  function syncSound() {
+    if (!audible || paused || document.hidden) {
+      score.pause();
+      audioContext?.suspend();
+      return;
+    }
+    audioContext?.resume();
+    score.play().catch(error => {
+      if (error.name === 'AbortError') return;
+      audible = false;
+      toggleButton(sound, false);
+      audioContext?.suspend();
+      hint('音乐未能播放，请再次点击声音按钮');
+    });
+  }
+
+  function setPaused(value) {
+    paused = value;
+    last = 0;
+    play.classList.toggle('on', paused);
+    play.setAttribute('aria-label', paused ? '继续' : '暂停');
+    document.body.classList.toggle('paused', paused);
+    showPlayer();
+    syncSound();
+  }
+
+  function replay() {
+    state.time = state.fireworkIndex = launches = 0;
+    wishAt = launchAt = -Infinity;
+    input.spin = input.velocity = input.strength = 0;
+    input.drag = null;
+    input.near = false;
+    fireworks.length = 0;
+    nextFirework = T.fireworkStart;
+    pen.setAttribute('stroke-dashoffset', '1');
+    greeting.setAttribute('mask', 'url(#scriptMask)');
+    for (const voice of voices) voice.stop();
+    score.currentTime = 0;
+    hint('');
+    setPaused(false);
+  }
+
+  function activateScene(x, y) {
+    if (paused) return;
+    const star = project(0, STAR_HEIGHT, 0);
+    if ((reduced || state.time >= T.starAt) && Math.hypot(star.sx - x, star.sy - y) < Math.max(32, m.treeUnit * 0.08)) {
+      if (state.time - wishAt < 5) return;
+      wishAt = state.time;
+      chime([784, 988, 1175, 1568, 1976]);
+    } else if (y < m.horizon && state.time - launchAt > 0.48) {
+      launchAt = state.time;
+      spawnFirework([x / m.w, y / m.h, 0.76 + (launches % 3) * 0.12],
+        5000 + launches++, state.time + ROCKET_TIME, true);
+    }
+  }
+
+  function initGestures() {
+    canvas.addEventListener('pointerdown', e => {
+      hint('');
+      if (!e.isPrimary || e.button !== 0 || paused) return;
+      canvas.setPointerCapture(e.pointerId);
+      input.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, time: e.timeStamp, moved: false };
+      input.velocity = 0;
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!e.isPrimary || paused) return;
+      input.x = e.clientX;
+      input.y = e.clientY;
+      input.near = true;
+      const d = input.drag;
+      if (!d || d.id !== e.pointerId) return;
+      if (!d.moved && Math.hypot(input.x - d.x, input.y - d.y) < 7) return;
+      d.moved = true;
+      const delta = (d.lastX - input.x) * 3.6 / m.treeUnit;
+      input.spin += delta;
+      input.velocity = reduced ? 0 : clamp(delta * 1000 / Math.max(8, e.timeStamp - d.time), -3, 3);
+      d.lastX = input.x;
+      d.time = e.timeStamp;
+    });
+    canvas.addEventListener('pointerup', e => {
+      const d = input.drag;
+      if (!d || d.id !== e.pointerId) return;
+      input.drag = null;
+      if (e.timeStamp - d.time > 100) input.velocity = 0;
+      if (e.pointerType !== 'mouse') input.near = false;
+      if (!d.moved) activateScene(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('lostpointercapture', e => {
+      if (input.drag?.id === e.pointerId) {
+        input.drag = null;
+        input.near = false;
+      }
+    });
+    canvas.addEventListener('pointerleave', () => { input.near = false; });
+  }
+
+  function initPlayer() {
+    const clean = document.getElementById('clean');
+    const full = document.getElementById('full');
+    play.onclick = () => setPaused(!paused);
+    document.getElementById('replay').onclick = replay;
+    sound.onclick = () => {
+      audible = !audible;
+      if (audible && window.AudioContext && !audioContext) createSoundscape();
+      if (!audible) for (const voice of voices) voice.stop();
+      toggleButton(sound, audible);
+      syncSound();
+    };
+    clean.onclick = () => {
+      hint('');
+      toggleButton(clean, document.body.classList.toggle('clean'));
+    };
+    full.hidden = !document.fullscreenEnabled;
+    full.onclick = async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch { hint('当前浏览器不支持全屏'); }
+    };
+    document.addEventListener('fullscreenchange', () => toggleButton(full, !!document.fullscreenElement));
+    document.addEventListener('visibilitychange', syncSound);
+    document.addEventListener('pointermove', e => {
+      if (!player.contains(e.target)) showPlayer();
+    });
+    document.addEventListener('pointerdown', showPlayer);
+    player.addEventListener('pointerenter', () => clearTimeout(hideTimer));
+    player.addEventListener('pointerleave', showPlayer);
+    player.addEventListener('click', e => {
+      if (e.detail) e.target.closest('button')?.blur();
+    });
+    document.addEventListener('keydown', e => {
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === ' ' && e.target.closest('button')) return;
+      const key = e.key.toLowerCase();
+      const id = { ' ': 'play', r: 'replay', m: 'sound', c: 'clean', f: 'full' }[key];
+      if (!id) return;
+      e.preventDefault();
+      showPlayer();
+      document.getElementById(id).click();
+    });
+    initGestures();
+    showPlayer();
+  }
+
   // ── 主循环 ──
   function update(dt) {
+    const previous = state.time;
     state.time += reduced ? dt * 0.25 : dt;
+    if (previous < T.traceStart && state.time >= T.traceStart && !reduced) chime([392, 587, 784], 0.022);
+    if (previous < T.garlandStart && state.time >= T.garlandStart && !reduced) chime([1568, 1976, 2349], 0.015);
+    if (previous < T.starAt && state.time >= T.starAt && !reduced) chime([1046, 1568, 2093]);
+    if (previous < T.textEnd && state.time >= T.textEnd && !reduced && !document.body.classList.contains('clean')) hint('轻点天空放烟花 · 拖动圣诞树 · 点星许愿');
+    if (!input.drag) {
+      input.spin += input.velocity * dt;
+      input.velocity *= Math.exp(-3.4 * dt);
+    }
+    input.strength += (Number(input.near && !reduced) - input.strength) * (1 - Math.exp(-10 * dt));
     updateGlaze(state.time);
     updateFireworks();
 
@@ -1608,7 +1934,7 @@
     if (!last) last = now;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    if (document.hidden) return;
+    if (document.hidden || paused) return;
     update(dt);
     draw(state.time);
   }
@@ -1623,6 +1949,7 @@
     resize();
     // 烟花按绝对时间采样。定格预览时仅计算可能还亮着的几朵。
     if (Number.isFinite(SEEK) && SEEK > 0 && SEEK < Number.MAX_SAFE_INTEGER) {
+      player.hidden = true;
       const period = FIREWORK_GAPS.reduce((sum, gap) => sum + gap, 0);
       const cycles = Math.max(0, Math.floor((SEEK - T.fireworkStart - 3) / period));
       nextFirework += cycles * period;
@@ -1634,7 +1961,11 @@
       window.addEventListener('resize', () => { resize(); draw(SEEK); });
       return;
     }
-    window.addEventListener('resize', resize);
+    initPlayer();
+    window.addEventListener('resize', () => {
+      resize();
+      if (paused) draw(state.time);
+    });
     requestAnimationFrame(frame);
   }
 

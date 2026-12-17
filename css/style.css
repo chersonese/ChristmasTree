@@ -185,3 +185,67 @@ canvas {
 @media (prefers-reduced-motion: reduce) {
   .code-panel { animation: none; }
 }
+
+.code-panel { transition: opacity .45s ease; }
+body.clean .code-panel { animation: none; opacity: 0; }
+#codeLines { transition: transform .8s cubic-bezier(.22,.7,.22,1); }
+#codeLines .active { background: #eaba6912; }
+#codeLines .active .fn { color: #d4af76; }
+.player, #hint {
+  position: fixed;
+  z-index: 5;
+  color: #f6e6c8;
+  background: rgba(5, 16, 30, .77);
+  border: 1px solid #f5dbad30;
+  border-radius: 28px;
+  backdrop-filter: blur(12px);
+  transition: opacity .45s;
+}
+.player {
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  padding: 2px 5px;
+}
+.player.idle:not(:focus-within), #hint:empty { opacity: 0; pointer-events: none; }
+.player button {
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  padding: 12px;
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.player button[hidden], .player .alt, .player .on path:first-child { display: none; }
+.player .on .alt { display: inline; }
+.player button:hover, .player button:focus-visible { background: #fff2; }
+.player button:focus-visible { outline: 1px solid #ffe6b2; }
+.player svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+#hint {
+  top: calc(14px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  font: 12px/1.5 system-ui, sans-serif;
+  letter-spacing: .07em;
+  padding: 7px 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (max-width:620px), (max-height:520px) and (pointer:coarse) {
+  #clean { display:none; }
+  .player { top: calc(10px + env(safe-area-inset-top)); bottom:auto; right: max(10px, env(safe-area-inset-right)); }
+  #hint { top:auto; bottom: calc(8px + env(safe-area-inset-bottom)); }
+}
+@media (max-height:520px) {
+  #hint { display:none; }
+  .player { transform:scale(.83); transform-origin:top right; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #codeLines, .player, #hint, .code-panel { transition:none; }
+}
+.player[hidden] { display:none; }
+.paused .code-panel { animation-play-state:paused; }
+.paused #codeLines { transition:none; }
+canvas:active { cursor: grabbing; }

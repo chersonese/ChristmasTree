@@ -72,6 +72,25 @@
     </svg>
     <div class="vignette" aria-hidden="true"></div>
 
+    <audio id="score" loop preload="none" src="audio/silver-boughs.m4a"></audio>
+    <div class="player" id="player" role="group" aria-label="场景控制">
+      <button id="play" aria-label="暂停" title="暂停 / 继续 (空格)">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/><path class="alt" d="M7 4l12 8-12 8Z"/></svg>
+      </button>
+      <button id="replay" aria-label="重播" title="重播 (R)">
+        <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+      </button>
+      <button id="sound" aria-label="音乐与音效" aria-pressed="false" title="音乐与音效 (M)">
+        <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z M16 10l5 5m0-5-5 5"/><path class="alt" d="M3 9h4l5-4v14l-5-4H3Z M16 9q3 3 0 6m3-9q6 6 0 12"/></svg>
+      </button>
+      <button id="clean" aria-label="纯净模式" aria-pressed="false" title="纯净模式 (C)">
+        <svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/><path class="alt" d="M3 5h18v14H3Z"/></svg>
+      </button>
+      <button id="full" aria-label="全屏" aria-pressed="false" title="全屏 (F)">
+        <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/><path class="alt" d="M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5"/></svg>
+      </button>
+    </div>
+    <div id="hint" role="status"></div>
     <script src="js/scene.js"></script>
   </body>
 </html>
