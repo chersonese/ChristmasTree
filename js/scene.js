@@ -51,7 +51,6 @@
   let colorIdx = null;
   let skyStars = [];
   let snow = [];
-  let forest = null;
   let sparkles = [];
   let strands = [];
   let balls = [];
@@ -277,7 +276,7 @@
     };
   }
 
-  // 以水面接触点为支点推进，星亮后拉回。远岸和近雪的位移随景深变化。
+  // 以水面接触点为支点推进，星亮后拉回。湖雾和近雪的位移随景深变化。
   function moveCamera(time) {
     if (reduced) return;
     // 竖屏先抬起水线，再随光球起飞平滑回到全景。
@@ -470,7 +469,6 @@
     }));
 
     curtains = [makeCurtain(false), makeCurtain(true)];
-    forest = makeForest();
 
     const density = clamp(Math.round(area / 5300), 98, 340);
     const scale = clamp(Math.min(m.h, m.w) / 840, 0.86, 1.15);
@@ -502,7 +500,7 @@
     if (codeReel) codeReel.current = null;
   }
 
-  // ── 背景：夜空 / 星 / 极光 / 森林 / 湖面 ──
+  // ── 背景：夜空 / 星 / 极光 / 薄雾 / 湖面 ──
   let curtains;
 
   // 只在画面尺寸变化时绘制光幕。每缕光在下缘收紧，往上渐渐散开。
@@ -546,8 +544,8 @@
     const sky = ctx.createLinearGradient(0, 0, 0, m.horizon);
     sky.addColorStop(0, '#020713');
     sky.addColorStop(0.53, '#06152a');
-    sky.addColorStop(0.83, '#0e2941');
-    sky.addColorStop(1, '#1b4055');
+    sky.addColorStop(0.84, '#0b2037');
+    sky.addColorStop(1, '#10293f');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, m.w, m.horizon + 1);
 
@@ -591,71 +589,28 @@
     ctx.restore();
   }
 
-  function pinePath(g, x, base, h, rand) {
-    const w = h * (0.105 + 0.115 * rand());
-    const lean = (rand() - 0.5) * w * 0.48;
-    const tiers = 11 + Math.floor(rand() * 7);
-    g.beginPath();
-    // 两侧枝梢的疏密、下垂程度各自变化，远景仍保持窄长的云杉轮廓。
-    for (const side of [-1, 1]) {
-      g.moveTo(x + lean, base - h);
-      for (let k = 1; k <= tiers; k += 1) {
-        const t = (k + rand() * 0.45) / tiers;
-        const r = side * w * (0.04 + t ** 0.83) * (0.63 + 0.42 * rand());
-        const y = base - h * (1 - t);
-        const cx = x + lean * (1 - t);
-        g.lineTo(cx + r * 0.8, y - h * 0.029);
-        g.lineTo(cx + r, y);
-        g.lineTo(cx + r * (0.38 + rand() * 0.32), y - h * 0.012);
-      }
-      g.lineTo(x, base);
-      g.closePath();
-    }
-  }
-
-  function makeForest() {
-    const c = document.createElement('canvas');
-    const h = Math.min(m.h * 0.235, m.w * 0.38);
-    c.width = Math.min(2560, Math.ceil(m.w * dpr));
-    c.height = Math.ceil(h * c.width / m.w);
-    const g = c.getContext('2d');
-    g.scale(c.width / m.w, c.height / h);
-    const rand = mulberry32(1225);
-    const colors = ['#0e2235', '#071928', '#040e1c'];
-    for (let j = 0; j < colors.length; j += 1) {
-      g.fillStyle = colors[j];
-      const count = Math.ceil(m.w / h * [17, 11, 7][j]);
-      for (let i = 0; i <= count; i += 1) {
-        const u = (i + 0.78 * (rand() - 0.5)) / count;
-        const edge = smoothstep(0.06, 0.48, Math.abs(u - m.cx / m.w));
-        const ridge = 0.49 + edge * 0.35 + 0.08 * Math.sin(18 * u + 2.4 * j);
-        const height = h * ridge * (1 - 0.1 * j) * (0.57 + 0.49 * rand());
-        pinePath(g, u * m.w, h, height, rand);
-        g.fill();
-      }
-      const mist = g.createLinearGradient(0, h * (0.28 + 0.23 * j), 0, h);
-      mist.addColorStop(0, 'rgba(72,134,157,0)');
-      mist.addColorStop(1, `rgba(72,134,157,${0.22 - j * 0.055})`);
-      g.fillStyle = mist;
-      g.fillRect(0, 0, m.w, h);
-    }
-    return c;
-  }
-
-  function drawForest(time) {
-    const h = m.w * forest.height / forest.width;
-    const margin = m.w * 0.01;
-    ctx.drawImage(forest, m.pan * 0.38 - margin, m.horizon - h, m.w + 2 * margin, h);
+  // 雾带跨过水天交界，远水和天空之间不留生硬的亮线。
+  function drawLakeMist(time) {
+    const { w, h, horizon } = m;
+    const t = reduced ? 0 : time;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const hazeHeight = m.h * 0.076;
-    const mist = ctx.createLinearGradient(0, m.horizon - hazeHeight, 0, m.horizon);
-    mist.addColorStop(0, 'transparent');
-    mist.addColorStop(0.78, glazeFrame.air);
-    mist.addColorStop(1, '#6296ac');
-    ctx.fillStyle = mist;
-    ctx.globalAlpha = 0.084 + starLight(time - 0.32) * 0.09;
-    ctx.fillRect(0, m.horizon - hazeHeight, m.w, hazeHeight);
+    const flash = starLight(t - 0.32);
+    for (let i = 0; i < 3; i++) {
+      const x = w * (0.14 + i * 0.36 + 0.045 * Math.sin(t * 0.071 + i * 3)) + m.pan * 0.35;
+      const y = horizon - h * (0.012 + 0.016 * Math.cos(t * 0.094 + i * 2.6));
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(w * 0.52, h * (i === 1 ? 0.16 : 0.087));
+      const mist = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      mist.addColorStop(0, glazeFrame.air);
+      mist.addColorStop(0.46, 'rgba(82,158,191,0.42)');
+      mist.addColorStop(1, 'rgba(53,117,158,0)');
+      ctx.globalAlpha = (i === 1 ? 0.095 : 0.07) + flash * 0.06;
+      ctx.fillStyle = mist;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -664,8 +619,8 @@
   function makeLake() {
     const depth = m.h - m.horizon;
     const blue = ctx.createLinearGradient(0, m.horizon, 0, m.h);
-    blue.addColorStop(0, '#173347');
-    blue.addColorStop(0.06, '#0a2134');
+    blue.addColorStop(0, '#10293f');
+    blue.addColorStop(0.14, '#091c30');
     blue.addColorStop(0.38, '#061829');
     blue.addColorStop(1, '#020814');
 
@@ -819,7 +774,7 @@
 
   // ── 粒子树 ──
   function drawTreeHaze(time) {
-    // 树冠逐渐遮住远岸轮廓，避免远景松树穿透亮粒子。
+    // 压暗树冠背后的水天交界，让粒子轮廓更清晰。
     const body = reduced ? 1 : smoothstep(2.2, 3.85, time);
     if (body > 0) {
       ctx.save();
@@ -1508,7 +1463,6 @@
 
     drawSky(time);
     drawFireworks();
-    drawForest(time);
     const flash = starLight(time - 0.16);
     if (flash) {
       ctx.save();
@@ -1519,6 +1473,7 @@
       ctx.restore();
     }
     drawWater(time);
+    drawLakeMist(time);
     drawRipple(time);
     drawBaseGlow(time, reduced ? 1 : smoothstep(3.5, 7.0, time) + starLight(time - 0.48) * 1.15);
 
