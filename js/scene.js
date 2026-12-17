@@ -17,25 +17,26 @@
   // ── 时间线（秒）──
   const T = {
     orbIn: 0.05,
-    traceStart: 1.0,
-    traceEnd: 3.6,
-    starAt: 3.6,
-    garlandStart: 4.45,
-    garlandEnd: 5.55,
-    textStart: 5.5,
-    textEnd: 7.0,
-    fireworkStart: 7.2,
+    traceStart: 1.5,
+    traceEnd: 4.5,
+    starAt: 4.68,
+    garlandStart: 5.45,
+    garlandEnd: 7.0,
+    textStart: 7.0,
+    textEnd: 8.9,
+    fireworkStart: 9.0,
   };
-  const TRACE_FADE = 4.9;
+  const TRACE_FADE = 5.6;
+  const ROCKET_TIME = 1.12;
 
-  // ── 固定机位：略俯视 + 偏转，让树有立体感 ──
+  // ── 透视机位 ──
   const VIEW = { yaw: 0.42, pitch: 0.17, focal: 3.2, R: 0.435, centerY: 0.5 };
   const STAR_HEIGHT = 1.012;
   const TIERS = 12;
 
   const state = { time: 0, fireworkIndex: 0 };
   const fireworks = [];
-  const quality = { stride: 1, acc: 0, frames: 0 };
+  const quality = { stride: 1, acc: 0, frames: 0, stable: 0, interval: 1 / 60 };
   let dpr = 1;
   let m = null;
   let glow = null;
@@ -77,13 +78,9 @@
     return VIEW.R * Math.pow(1 - h, 0.96) * (1 + 0.045 * Math.cos(h * TAU * TIERS));
   }
 
-  // 云杉绿停留到祝福写完，随树身自转渐次过渡到香槟金、琥珀、玫瑰和珠光。
-  const SPIN = 0.045;
-  const GLAZE_RATE = 1.4;
-  const GLAZE_SHIFT = 0.032;
+  const SPIN = 0.055;
   const SLICES = 12;
   const SLOTS = 7;
-  const SHEEN = 0.046;
 
   function wrap01(v) {
     v %= 1;
@@ -145,56 +142,30 @@
     return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
   }
 
-  const GLAZE_STOPS = [
-    { t: 0.00, lab: rgbToOklab(57, 121, 97) },
-    { t: 0.14, lab: rgbToOklab(72, 142, 110) },
-    { t: 0.24, lab: rgbToOklab(179, 167, 112) },
-    { t: 0.34, lab: rgbToOklab(223, 179, 106) },
-    { t: 0.46, lab: rgbToOklab(202, 131, 81) },
-    { t: 0.56, lab: rgbToOklab(166, 78, 83) },
-    { t: 0.68, lab: rgbToOklab(190, 125, 141) },
-    { t: 0.80, lab: rgbToOklab(173, 191, 202) },
-    { t: 0.92, lab: rgbToOklab(91, 155, 143) },
-    { t: 1.00, lab: rgbToOklab(57, 121, 97) },
-  ];
+  // 一轮 21 秒，最后一段由金色平滑回到下一轮的云杉绿。
+  const PALETTE = [
+    [39, 147, 98], [230, 183, 92], [222, 125, 56], [199, 70, 101],
+    [156, 178, 229], [57, 164, 153], [234, 182, 92],
+  ].map(rgb => rgbToOklab(...rgb));
 
   const RIBBON_LAB = rgbToOklab(242, 212, 154);
   const METAL_LAB = rgbToOklab(255, 198, 112);
   const PEARL_LAB = rgbToOklab(255, 248, 234);
 
-  function jewelLab(phase) {
-    const p = wrap01(phase);
-    let i = 0;
-    while (i < GLAZE_STOPS.length - 2 && GLAZE_STOPS[i + 1].t <= p) i += 1;
-    const a = GLAZE_STOPS[i];
-    const b = GLAZE_STOPS[i + 1];
-    const span = b.t - a.t;
-    const t = span <= 1e-6 ? 0 : smoothstep(0, 1, (p - a.t) / span);
-    return mixLab(a.lab, b.lab, t);
-  }
+  // 每段最后两秒多留给自下而上的换色，段首保留纯色。
+  const COLOR_BEATS = [4, 4, 2.5, 3, 4, 3, 5];
+  const COLOR_PERIOD = COLOR_BEATS.reduce((sum, seconds) => sum + seconds, 0);
 
-  function slotLab(phase, slot) {
-    const jewel = jewelLab(phase);
-    if (slot >= 6) return mixLab(RIBBON_LAB, jewel, 0.12);
-    const lift = slot / 5;
-    const climb = mixLab(jewel, jewelLab(phase + 0.05), lift * 0.35);
-    const pale = [
-      Math.min(0.9, climb[0] * 0.42 + 0.52),
-      climb[1] * 0.8,
-      climb[2] * 0.8,
-    ];
-    const eased = lift * lift * (3 - 2 * lift);
-    return mixLab(climb, pale, eased * 0.36);
-  }
-
-  function glazeTurn(rot) {
-    return (rot / TAU) * GLAZE_RATE + GLAZE_SHIFT;
-  }
-
-  function glazePhase(worldAngle, rot) {
-    let d = worldAngle - (VIEW.yaw + Math.PI / 2);
-    d -= Math.round(d / TAU) * TAU;
-    return glazeTurn(rot) + Math.sin(d) * SHEEN;
+  function waveColor(time, height, angle) {
+    let clock = Math.max(0, time - T.fireworkStart) % COLOR_PERIOD;
+    let step = 0;
+    while (step < COLOR_BEATS.length - 1 && clock >= COLOR_BEATS[step]) {
+      clock -= COLOR_BEATS[step++];
+    }
+    const phase = clock - COLOR_BEATS[step] + 2.5;
+    const delay = 0.2 + height + 0.18 * Math.sin(angle + height * TAU);
+    const amount = smoothstep(delay, delay + 1.1, phase);
+    return mixLab(PALETTE[step], PALETTE[(step + 1) % PALETTE.length], amount);
   }
 
   function worldSlice(angle) {
@@ -220,21 +191,27 @@
     for (let s = 0; s < SLICES; s += 1) {
       // 色相随每个扇区的实际朝向连续变化，避免跨过分界时整片跳色。
       const world = ((s + 0.5) / SLICES) * TAU + rot;
-      const phase = glazePhase(world, rot);
-      const jewel = jewelLab(phase);
+      const jewel = waveColor(time, 0.5, world);
       for (let slot = 0; slot < SLOTS; slot += 1) {
-        glazeFrame.body[s * SLOTS + slot] = labCss(slotLab(phase, slot));
+        const height = slot === 6 ? 0.5 : slot / 5;
+        const tint = waveColor(time, height, world);
+        const color = slot === 6 ? mixLab(RIBBON_LAB, tint, 0.12)
+          : mixLab(tint, PEARL_LAB, height * 0.14);
+        glazeFrame.body[s * SLOTS + slot] = labCss(color);
       }
       glazeFrame.ribbon[s] = labCss(mixLab(RIBBON_LAB, jewel, 0.14));
       glazeFrame.gold[s] = labCss(mixLab(METAL_LAB, jewel, 0.12));
       glazeFrame.pearl[s] = labCss(mixLab(PEARL_LAB, jewel, 0.08));
     }
-    const frontLab = jewelLab(glazeTurn(rot));
+    const frontLab = waveColor(time, 0.28, VIEW.yaw);
     const front = oklabToRgb(frontLab[0], frontLab[1], frontLab[2]);
     glazeFrame.front[0] = front[0];
     glazeFrame.front[1] = front[1];
     glazeFrame.front[2] = front[2];
     glazeFrame.rot = rot;
+    const ambient = waveColor(time - 0.38, 0.4, VIEW.yaw);
+    glazeFrame.air = labCss(mixLab(rgbToOklab(130, 182, 221), ambient, 0.52));
+    glazeFrame.snow = labCss(mixLab(PEARL_LAB, ambient, 0.3));
     paintTreeGlow(front);
   }
 
@@ -271,19 +248,43 @@
     // 竖屏保留完整树裙，单独增加纵向高度，避免上方留出大块空天。
     const portrait = 1 - smoothstep(0.5, 0.9, w / h);
     const treeUnit = Math.min(h * 0.605, w * 0.88);
+    const shortLandscape = h <= 520 && w > h * 1.55;
+    const treeHeight = Math.min(h * (shortLandscape ? 0.588 : 0.615), w * 1.075);
     // 主树、光带和星芒都在这个区间内，避免每帧合成两侧的透明区域。
     const inset = Math.max(0, Math.floor(w * 0.5 - treeUnit * 0.72));
     return {
       w,
       h,
+      portrait,
       inset,
       strip: w - inset * 2,
       cx: w * 0.5,
+      baseY: h * (0.766 - 0.024 * portrait),
       treeBaseY: h * (0.766 - 0.024 * portrait),
+      pan: 0,
       treeUnit,
-      treeHeight: Math.min(h * 0.615, w * 1.075),
+      treeHeight,
+      baseUnit: treeUnit,
+      baseHeight: treeHeight,
       horizon: h * 0.56,
     };
+  }
+
+  // 以水面接触点为支点推进，星亮后拉回。远岸和近雪的位移随景深变化。
+  function moveCamera(time) {
+    if (reduced) return;
+    // 竖屏先抬起水线，再随光球起飞平滑回到全景。
+    const lift = m.h * m.portrait * 0.085 * (1 - smoothstep(0.8, 3.8, time));
+    m.treeBaseY = m.baseY - lift;
+
+    const push = smoothstep(0, T.traceEnd, time) - smoothstep(T.starAt, T.textEnd, time);
+    const drift = smoothstep(T.textStart, 12, time) * Math.sin((time - T.fireworkStart) * 0.28);
+    const scale = 1 + 0.04 * push;
+    m.treeUnit = m.baseUnit * scale;
+    m.treeHeight = m.baseHeight * scale;
+    m.pan = m.treeUnit * 0.012 * drift;
+    m.cx = m.w / 2 + m.pan;
+    VIEW.pitch = 0.17 - 0.035 * push;
   }
 
   function project(x, y, z) {
@@ -376,11 +377,18 @@
         rad = rand() < 0.82 ? 0.82 + rand() * 0.19 : 0.48 + rand() * 0.34;
       }
       u = clamp(u, 0.004, 0.998);
+      // 同一枝梢上的点共享起伏与垂坠方向，转动时轮廓随树一起走。
+      const tier = Math.floor(u * TIERS);
+      const tip = Math.pow(0.5 + 0.5 * Math.cos(angle * (13 - Math.floor(tier / 2)) + tier * 2.4), 3);
+      const edge = smoothstep(0.84, 1, rad) * (1 - u);
+      const lip = edge * (0.5 + 0.5 * Math.cos((u * TIERS - 0.13) * TAU));
+      rad += lip * (0.1 * tip - 0.025);
+      u = Math.max(0.002, u - 0.021 * lip * tip);
       P.u[i] = u;
       P.th[i] = angle;
       P.tr[i] = coneR(u) * rad;
       P.sz[i] = (0.85 + rand() * 1.85) * (1 - 0.22 * u);
-      P.al[i] = 0.18 + rand() * 0.38;
+      P.al[i] = (0.18 + rand() * 0.38) * (0.65 + 0.31 * smoothstep(0.55, 0.95, rad) + 0.29 * lip);
       P.ph[i] = rand() * TAU;
       P.sp[i] = 0.5 + rand() * 1.5;
       P.flare[i] = rand() < 0.034 ? 1 : 0;
@@ -392,11 +400,12 @@
       if (slice >= SLICES) slice = SLICES - 1;
       P.ci[i] = slice * SLOTS + slot;
 
-      // 收拢前仍是同一朝向的锥，只略宽、略矮，避免铺成贴着水面的实心圆盘。
-      P.dR[i] = P.tr[i] * (1.14 + rand() * 0.28) + 0.008;
-      P.dY[i] = P.u[i] * (0.87 + rand() * 0.09);
-      P.dTh[i] = (rand() - 0.5) * 0.22;
-      P.delay[i] = P.u[i] * 0.28 + rand() * 0.1;
+      // 以目标高度反求光球经过的时刻。水面半径与旋转角度各有散布。
+      P.dR[i] = 0.12 + rand() * 0.42;
+      P.dTh[i] = 1.6 + rand() * 2.4;
+      P.dY[i] = 0.004 + rand() * 0.018;
+      const arrival = 0.5 - Math.sin(Math.asin(1 - 2 * u) / 3);
+      P.delay[i] = T.traceStart + arrival * (T.traceEnd - T.traceStart) - 0.48 + 0.35 * rand();
     }
 
     const groups = Array.from({ length: SLICES * SLOTS }, () => []);
@@ -572,6 +581,8 @@
       ctx.drawImage(curtains[i], -0.05 * m.w, -0.03 * m.h, 1.1 * m.w, height * m.h);
       ctx.restore();
     }
+    ctx.globalAlpha = 0.077 * gain;
+    ctx.drawImage(glazeFrame.tint, -0.25 * m.w, -0.18 * m.h, 1.5 * m.w, 0.44 * m.h);
     ctx.restore();
   }
 
@@ -626,9 +637,21 @@
     return c;
   }
 
-  function drawForest() {
+  function drawForest(time) {
     const h = m.w * forest.height / forest.width;
-    ctx.drawImage(forest, 0, m.horizon - h, m.w, h);
+    const margin = m.w * 0.01;
+    ctx.drawImage(forest, m.pan * 0.38 - margin, m.horizon - h, m.w + 2 * margin, h);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const hazeHeight = m.h * 0.076;
+    const mist = ctx.createLinearGradient(0, m.horizon - hazeHeight, 0, m.horizon);
+    mist.addColorStop(0, 'transparent');
+    mist.addColorStop(0.78, glazeFrame.air);
+    mist.addColorStop(1, '#6296ac');
+    ctx.fillStyle = mist;
+    ctx.globalAlpha = 0.084 + starLight(time - 0.32) * 0.09;
+    ctx.fillRect(0, m.horizon - hazeHeight, m.w, hazeHeight);
+    ctx.restore();
   }
 
   let lake = null;
@@ -659,7 +682,7 @@
 
     // 远岸波纹细密，近处渐宽。暖光只落在树下，越靠近观众越零碎。
     const rand = mulberry32(121224);
-    const contactY = m.treeBaseY + m.treeUnit * 0.045;
+    const contactY = m.baseY + m.baseUnit * 0.045;
     const reflectionH = m.h * 0.99 - contactY;
     function ripples(count, warm) {
       return Array.from({ length: Math.round(count) }, () => {
@@ -692,6 +715,7 @@
 
   function drawWater(time) {
     if (!lake || lake.metrics !== m) lake = makeLake();
+    lake.contactY = m.treeBaseY + m.baseUnit * 0.045;
     if (reduced) time = 0;
     const { sky, skyCtx, blue, depth } = lake;
     skyCtx.drawImage(canvas, 0, 0, canvas.width, m.horizon * dpr, 0, 0, sky.width, sky.height);
@@ -710,6 +734,27 @@
     }
     ctx.globalCompositeOperation = 'lighter';
     drawRipples(lake.cool, glow, time, 1);
+    // 取极光下缘的细条投在远水，近水仍保留完整天空的镜像。
+    for (let i = 0; i < 36; i++) {
+      const t = i / 36;
+      const drift = Math.sin(i * 3.73 + time * 0.77);
+      ctx.globalAlpha = 0.14 * (1 - t) * (0.72 + 0.28 * drift);
+      ctx.drawImage(sky, 0, sky.height * (0.29 - 0.24 * t), sky.width, 1,
+        (drift - 1) * pad, m.horizon + depth * (0.05 + t * 0.25), m.w + pad * 2, depth / 144);
+    }
+    for (const f of fireworks) {
+      if (f.age < 0 || f.age >= 2.3) continue;
+      const light = smoothstep(0, 0.12, f.age) * (1 - smoothstep(0.18, 2.3, f.age));
+      ctx.fillStyle = f.reflection;
+      for (let i = 0; i < 42; i++) {
+        const t = i / 42;
+        const wave = Math.sin(i * 4.7 + time * 2);
+        const width = f.radius * (0.06 + 0.32 * t) * (1 + 0.65 * wave);
+        const x = f.x + f.radius * (0.16 + t) * Math.cos(i * 7.9 + wave * 0.25) * 0.45;
+        ctx.globalAlpha = light * (0.06 + 0.19 * (1 - t)) * (0.65 + 0.35 * wave);
+        ctx.fillRect(x - width / 2, m.horizon + depth * (0.09 + t * 0.59), width, 0.7 + t);
+      }
+    }
     ctx.restore();
   }
 
@@ -730,7 +775,6 @@
   function drawSnow(time) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = '#e4f3ff';
     const t = reduced ? 0 : time;
     // 缓慢变化的阵风：整体横向推移 + 每片雪花的摆动差异，营造微风感
     const gust = Math.sin(t * 0.23 + 0.6) * 0.6 + Math.sin(t * 0.07 + 1.8) * 0.4;
@@ -738,9 +782,11 @@
       const y = (f.y + t * f.speed) % 1;
       const push = (t * 0.003 + gust * 0.022) * f.windFactor;
       const sway = Math.sin(t * (0.28 + f.windFactor * 0.12) + f.drift) * f.sway;
-      const px = wrap01(f.x + push + sway) * (m.w + 24) - 12;
+      const px = wrap01(f.x + push + sway) * (m.w + 48) - 24 + m.pan * (0.6 + f.depth);
       const py = y * (m.h + 24) - 12;
       const alpha = f.alpha * (1 - 0.5 * smoothstep(0.75, 0.92, y));
+      ctx.fillStyle = Math.abs(px - m.cx) < m.treeUnit * 0.62 && y > 0.23
+        ? glazeFrame.snow : '#e4f3ff';
       if (f.depth === 2) {
         const s = f.r * 5.4;
         ctx.globalAlpha = alpha;
@@ -752,13 +798,24 @@
       ctx.arc(px, py, f.r, 0, TAU);
       ctx.fill();
     }
+    // 镜头前偶尔飘过的虚焦雪片，错开时间并避开正中。
+    if (!reduced) {
+      for (let i = 0; i < 3; i++) {
+        const y = wrap01(t / 16 + i / 3);
+        const x = m.w * (0.5 + 0.33 * Math.sin(t * 0.19 + i * 2.1));
+        const size = clamp(m.treeUnit * 0.13, 38, 96);
+        ctx.globalAlpha = 0.24 * smoothstep(0.06, 0.15, y) * (1 - smoothstep(0.75, 0.94, y))
+          * smoothstep(0.08, 0.24, Math.abs(x / m.w - 0.5));
+        ctx.drawImage(glow, x - size / 2, y * m.h - size / 2, size, size);
+      }
+    }
     ctx.restore();
   }
 
   // ── 粒子树 ──
   function drawTreeHaze(time) {
     // 树冠逐渐遮住远岸轮廓，避免远景松树穿透亮粒子。
-    const body = reduced ? 1 : smoothstep(1.6, 2.95, time);
+    const body = reduced ? 1 : smoothstep(2.2, 3.85, time);
     if (body > 0) {
       ctx.save();
       ctx.translate(m.cx, m.treeBaseY - m.treeHeight * 0.36);
@@ -772,7 +829,7 @@
       ctx.fillRect(-1, -1, 2, 2);
       ctx.restore();
     }
-    const strength = reduced ? 1 : smoothstep(3.65, 5.6, time);
+    const strength = reduced ? 1 : smoothstep(T.starAt, T.garlandEnd, time);
     if (strength <= 0.01) return;
     // 只有低频的光雾，先在 1/8 尺寸叠加，再一次铺到粒子层。
     const l = hazeCtx;
@@ -806,9 +863,14 @@
     const baseY = m.treeBaseY;
     const cY = VIEW.centerY;
     const rot = glazeFrame.rot;
-    if (!reduced && time < T.traceStart) return;
-    const front = leadHeight(time);
-    const bright = reduced ? 1 : 0.68 + 0.32 * smoothstep(3.6, 5.4, time);
+    if (!reduced && time < 0.32) return;
+    const seedLight = reduced ? 0 : smoothstep(0.32, 1.32, time);
+    const hold = reduced ? 0 : smoothstep(T.starAt - 0.4, T.starAt, time)
+      * (1 - smoothstep(T.starAt, T.starAt + 0.5, time));
+    const bright = reduced ? 1 : 0.68 + 0.32 * smoothstep(4.65, 6.65, time);
+    const waveAge = time - T.starAt;
+    const sweep = !reduced && waveAge >= 0 && waveAge < 0.94;
+    const waveHeight = 1.14 - 1.32 * waveAge / 0.94;
     const sizeScale = Math.sqrt(unit * m.treeHeight) / 550 * Math.sqrt(22000 / P.u.length) * Math.pow(stride, 0.34);
 
     const l = lctx;
@@ -818,29 +880,27 @@
       l.fillStyle = color;
       for (let k = 0; k < idx.length; k += stride) {
         const i = idx[k];
-        // 光点升过这层之后，粒子才从略宽的锥收成树冠；光点上方不画
-        const ahead = front - P.u[i] - (P.delay[i] - 0.14) * 0.22;
-        const reveal = ahead <= -0.03 ? 0 : ahead >= 0.12 ? 1 : smoothstep(-0.03, 0.12, ahead);
-        if (reveal <= 0.012) continue;
-        const mi = reduced ? 1 : (ahead <= 0 ? 0 : ahead >= 0.36 ? 1 : smoothstep(0, 0.36, ahead));
-        const ap = reveal * (0.64 + 0.36 * mi);
-        if (ap <= 0) continue;
-
-        const thTree = P.th[i] + rot;
-        let ang;
-        let rad;
-        let y;
-        if (mi >= 1) {
-          ang = thTree;
-          rad = P.tr[i];
-          y = P.u[i];
-        } else {
-          // 先向上升，再向锥面收紧；只带一点点共同扭转，中途仍是锥而不是散沙
-          const mH = 1 - Math.pow(1 - mi, 1.5);
-          const mR = mi * mi * (3 - 2 * mi);
-          ang = thTree + P.dTh[i] * (1 - mR);
-          rad = P.dR[i] + (P.tr[i] - P.dR[i]) * mR;
-          y = P.dY[i] + (P.u[i] - P.dY[i]) * mH;
+        const age = time - P.delay[i];
+        const mi = reduced ? 1 : smoothstep(0, 0.88, age);
+        const seed = P.flare[i] ? seedLight : 0;
+        let ap = reduced ? 1 : Math.max(seed, smoothstep(0.04, 0.74, age));
+        if (ap < 0.01) continue;
+        let ang = P.th[i] + rot;
+        let rad = P.tr[i] * (1 - hold * 0.043);
+        let y = P.u[i];
+        if (mi < 1) {
+          // 水面光尘旋入各自的枝层，越过目标少许再落定。
+          const travel = mi + 0.06 * Math.sin(Math.PI * mi);
+          const bounce = 0.026 * Math.sin(Math.PI * smoothstep(0.65, 0.88, age));
+          ang -= P.dTh[i] * (1 - mi);
+          rad += (P.dR[i] - rad) * (1 - mi) - bounce * 0.45;
+          y = P.dY[i] + (y - P.dY[i]) * travel + bounce;
+        } else if (!reduced && P.flare[i]) {
+          const drift = wrap01(time * 0.094 + P.ph[i] / TAU);
+          const free = smoothstep(0.68, 1, drift) * smoothstep(6, 8, time);
+          rad += free * 0.085;
+          y += free * 0.065;
+          ap *= smoothstep(0, 0.09, drift) * (1 - smoothstep(0.82, 1, drift));
         }
 
         const x = Math.cos(ang) * rad;
@@ -856,8 +916,9 @@
         const depth = clamp((z2 + 0.6) / 1.2, 0, 1);
 
         const tw = 0.56 + 0.44 * Math.sin(time * P.sp[i] + P.ph[i]);
+        if (sweep) ap *= 1 + 0.85 * (1 - smoothstep(0, 0.14, Math.abs(y - waveHeight)));
         const lum = bright * (0.76 + 0.24 * mi) * (1 + 0.18 * (stride - 1));
-        const a = P.al[i] * tw * lum * (0.23 + 0.86 * depth) * ap;
+        const a = Math.min(0.66, P.al[i] * tw * lum * (0.13 + depth * 1.04) * ap);
         if (a < 0.02) continue;
         const size = P.sz[i] * sizeScale * (0.72 + 0.58 * depth) * (mi < 1 ? 1.04 : 1);
         l.globalAlpha = a;
@@ -868,7 +929,7 @@
           l.arc(sx, sy, size * 0.6, 0, TAU);
           l.fill();
         }
-        if (P.flare[i] && mi >= 1) {
+        if (P.flare[i]) {
           const s = size * 6.8;
           l.globalAlpha = a * 0.9;
           l.drawImage(glowGold, sx - s / 2, sy - s / 2, s, s);
@@ -904,6 +965,15 @@
     return smoothstep(start, start + 0.24, reveal);
   }
 
+  // 两条灯带依次接力，光头离开后留一段逐渐熄灭的余辉。
+  function runner(strand, t, time) {
+    if (reduced || time < T.garlandEnd) return 0;
+    const age = (time - T.garlandEnd) / 6 + t - 1 - (strand === strands[0] ? 0 : 0.67);
+    if (age < -0.016) return 0;
+    const d = 1.34 * (wrap01((age + 0.016) / 1.34)) - 0.016;
+    return smoothstep(-0.016, 0, d) * (1 - smoothstep(0, 0.095, d));
+  }
+
   function drawGarland(time) {
     const reveal = reduced ? 1 : smoothstep(T.garlandStart, T.garlandEnd, time);
     if (reveal <= 0) return;
@@ -922,12 +992,25 @@
           const show = garlandShow(reveal, t);
           if (show > 0) {
             l.strokeStyle = glazeFrame.ribbon[p.slice];
-            const light = (0.09 + 0.9 * smoothstep(0.22, 0.75, p.depth)) * show;
-            l.globalAlpha = strand.alpha * light * 0.77;
+            const light = (0.055 + 0.9 * smoothstep(0.31, 0.71, p.depth)) * show;
+            const flow = runner(strand, t, time);
+            l.globalAlpha = Math.min(1, (strand.alpha * 0.74 + flow) * light);
             l.beginPath();
             l.moveTo(prev.sx, prev.sy);
             l.lineTo(p.sx, p.sy);
             l.stroke();
+            // 柔光向树心偏移，照亮灯串下方的枝叶。
+            if (i % 4 === 0 && light > 0.12) {
+              const spill = m.treeUnit * (0.115 - t * 0.064);
+              l.globalAlpha = light * strand.alpha * (0.16 + flow * 0.13) * (1 - t * 0.72);
+              l.drawImage(glowGold, p.sx + (m.cx - p.sx) * 0.044 - spill / 2,
+                p.sy - spill * 0.42, spill, spill);
+            }
+            if (flow > 0) {
+              const halo = m.treeUnit * (0.018 + flow ** 8 * 0.033);
+              l.globalAlpha = flow * light * (0.39 - t * 0.28);
+              l.drawImage(glowGold, p.sx - halo / 2, p.sy - halo / 2, halo, halo);
+            }
             if (i % 3 === 0) {
               const s = m.treeUnit * (0.011 + 0.006 * Math.sin(i * 8.1 + time * 1.2));
               l.globalAlpha = light * strand.alpha;
@@ -943,17 +1026,18 @@
       const show = garlandShow(reveal, b.t);
       if (show <= 0) continue;
       const p = strandPoint(strands[b.strand], b.t, time);
-      const r = m.treeUnit * 0.0054 * b.size * p.persp;
+      const flow = runner(strands[b.strand], b.t, time);
+      const r = m.treeUnit * 0.0054 * b.size * p.persp * (1 + 0.38 * flow);
       const pulse = 0.86 + 0.14 * Math.sin(time * 2.1 + b.phase);
-      const s = r * 10;
-      l.globalAlpha = (0.3 + p.depth * 0.45) * show * pulse;
+      const s = r * (10 + flow * 5);
+      l.globalAlpha = (0.09 + p.depth * 0.68) * show * pulse;
       l.drawImage(b.gold ? glowGold : glowWhite, p.sx - s / 2, p.sy - s / 2, s, s);
-      l.globalAlpha = (0.35 + 0.6 * p.depth) * show;
+      l.globalAlpha = (0.11 + 0.85 * p.depth) * show;
       l.fillStyle = b.gold ? glazeFrame.gold[p.slice] : glazeFrame.pearl[p.slice];
       l.beginPath();
       l.arc(p.sx, p.sy, r, 0, TAU);
       l.fill();
-      l.globalAlpha = 0.75 * show;
+      l.globalAlpha = 0.78 * show * smoothstep(0.28, 0.66, p.depth);
       l.fillStyle = '#ffffff';
       l.beginPath();
       l.arc(p.sx - r * 0.3, p.sy - r * 0.32, r * 0.34, 0, TAU);
@@ -966,17 +1050,9 @@
     return smoothstep(T.traceStart, T.traceEnd, time);
   }
 
-  // 最后一层也必须越过收拢阈值 0.36 和粒子的延迟。
-  function leadHeight(time) {
-    if (reduced) return 1.45;
-    if (time <= T.traceStart) return -0.05;
-    const climb = 0.015 + climbProgress(time) * 0.985;
-    return climb + smoothstep(T.traceEnd - 0.25, T.traceEnd + 0.62, time) * 0.45;
-  }
-
   // ── 开场：光球沿锥形螺旋画线 ──
   function tracer(t) {
-    const u = 0.015 + t * 0.985;
+    const u = 0.085 + t * 0.915;
     const ang = VIEW.yaw + Math.PI / 2 + t * TAU * 4.25;
     const r = VIEW.R * Math.pow(1 - u, 0.96) * 1.1;
     return { u, x: Math.cos(ang) * r, z: Math.sin(ang) * r };
@@ -1009,7 +1085,7 @@
       const k = age / s.life;
       if (k >= 1) continue;
       const q = tracer(s.t);
-      const p = project(q.x + s.ox + s.vx * age, q.u + s.oy + s.vy * age, q.z + s.oz);
+      const p = project(q.x + s.ox + s.vx * age, q.u + s.oy + s.vy * age - 0.07 * age * age, q.z + s.oz);
       const tw = 0.6 + 0.4 * Math.sin(time * 9 + s.phase);
       l.globalAlpha = s.alpha * 0.88 * (1 - k) * fade * tw;
       const size = s.size * (m.treeUnit / 510);
@@ -1017,22 +1093,34 @@
     }
 
     // 光球
-    const orbIn = smoothstep(T.orbIn, T.orbIn + 0.35, time);
-    const center = project(0, 0.105, 0);
+    const orbIn = smoothstep(T.orbIn, T.orbIn + 0.46, time);
+    if (time < 1.45) {
+      for (let i = 0; i < 26; i++) {
+        const progress = smoothstep(0, 0.64 + (i % 6) * 0.16, time);
+        const phase = i * 2.4 + progress * 1.6;
+        const radius = m.treeUnit * (0.18 + (i % 7) * 0.045) * (1 - progress);
+        const x = m.cx + radius * Math.cos(phase);
+        const y = lake.contactY + radius * (0.23 * Math.sin(phase) - 0.3);
+        const size = m.treeUnit * 0.025;
+        l.globalAlpha = 0.68 * (1 - progress ** 3);
+        l.drawImage(glowGold, x - size / 2, y - size / 2, size, size);
+      }
+    }
+    const center = { sx: m.cx, sy: lake.contactY };
     const q = tracer(progress);
     const hp = project(q.x, q.u, q.z);
     const tip = project(0, STAR_HEIGHT, 0);
-    const blend = smoothstep(T.traceStart - 0.48, T.traceStart, time);
+    const blend = smoothstep(0.16, 1.12, time);
     const toStar = smoothstep(T.traceEnd - 0.22, T.traceEnd, time);
     const hx = center.sx + (hp.sx - center.sx) * blend;
     const hy = center.sy + (hp.sy - center.sy) * blend;
     const ox = hx + (tip.sx - hx) * toStar;
     const oy = hy + (tip.sy - hy) * toStar;
-    const orbAlpha = orbIn * (1 - smoothstep(T.traceEnd - 0.05, T.traceEnd + 0.62, time));
+    const orbAlpha = orbIn * (1 - smoothstep(T.starAt, T.starAt + 0.22, time));
     if (orbAlpha > 0.01) {
       const rest = 1 - blend;
       const pulse = 0.94 + 0.06 * Math.sin(time * 3.2);
-      const shrink = 1 - toStar * 0.55;
+      const shrink = 1 - toStar * 0.22 - 0.48 * smoothstep(T.traceEnd, T.starAt, time);
       const s = m.treeUnit * (0.24 - 0.04 * rest) * pulse * shrink;
       l.globalAlpha = orbAlpha * (0.55 - 0.18 * rest);
       l.drawImage(glowGold, ox - s / 2, oy - s / 2, s, s);
@@ -1057,13 +1145,72 @@
     lctx.closePath();
   }
 
+  function drawRipple(time) {
+    if (reduced || time > 3.5) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const u = m.treeUnit;
+    const y = lake.contactY;
+    ctx.globalAlpha = smoothstep(0, 0.35, time) * (1 - smoothstep(1.2, 2.2, time)) * 0.6;
+    ctx.drawImage(lake.gold, m.cx - u * 0.18, y - u * 0.022, u * 0.36, u * 0.05);
+    for (let j = 0; j < 4; j++) {
+      const age = (time + 0.13 - j * 0.29) / 2.5;
+      if (age <= 0 || age >= 1) continue;
+      const radius = u * 0.5 * (1 - (1 - age) ** 2);
+      ctx.strokeStyle = '#ffd99a';
+      ctx.globalAlpha = 0.57 * (1 - age) ** 2;
+      ctx.beginPath();
+      ctx.ellipse(m.cx, y + age * 4, radius, radius * 0.112, 0, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function starLight(time) {
+    if (reduced) return 0;
+    const age = time - T.starAt;
+    return smoothstep(0, 0.15, age) * (1 - smoothstep(0.15, 0.99, age));
+  }
+
+  function drawStarWave(time) {
+    const age = time - T.starAt;
+    if (reduced || age < 0 || age > 2) return;
+    const p = project(0, STAR_HEIGHT, 0);
+    const u = m.treeUnit;
+    const f = clamp(age / 0.92, 0, 1);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (f < 1) {
+      const r = u * 0.49 * (1 - (1 - f) ** 2);
+      const wave = ctx.createRadialGradient(p.sx, p.sy, 0, p.sx, p.sy, Math.max(1,r));
+      wave.addColorStop(0, 'rgba(255,212,129,.1)');
+      wave.addColorStop(0.55, 'rgba(255,212,129,0)');
+      wave.addColorStop(0.84, 'rgba(255,215,160,.23)');
+      wave.addColorStop(1, 'rgba(255,230,180,0)');
+      ctx.globalAlpha = (1 - f) ** 2 * 0.64;
+      ctx.fillStyle = wave;
+      ctx.fillRect(p.sx-r,p.sy-r,2*r,2*r);
+    }
+    // 从星心向四周迸射，受阻力减速后坠落。
+    for (let i = 0; i < 104; i++) {
+      const s = sparkles[i];
+      const travel = (1 - Math.exp(-age * 2.4)) * u * (0.045 + 0.19 * s.t);
+      const x = p.sx + Math.cos(s.phase) * travel;
+      const y = p.sy + Math.sin(s.phase) * travel + u * 0.18 * age * age;
+      const size = s.size * u * 0.009;
+      ctx.globalAlpha = s.alpha * (1 - smoothstep(0.24, s.life, age)) * 0.92;
+      ctx.drawImage(glowGold, x - size / 2, y - size / 2, size, size);
+    }
+    ctx.restore();
+  }
+
   function drawStar(time) {
-    const alpha = reduced ? 1 : smoothstep(T.starAt, T.starAt + 0.28, time);
+    const alpha = reduced ? 1 : smoothstep(T.starAt, T.starAt + 0.16, time);
     if (alpha <= 0.01) return;
     const p = project(0, STAR_HEIGHT, 0);
     const outer = clamp(m.treeUnit * 0.03, 8, 22);
     const born = Math.max(0, time - T.starAt);
-    const burst = reduced ? 1 : 1 + 0.64 * Math.exp(-Math.pow((born - 0.27) / 0.28, 2));
+    const burst = reduced ? 1 : 1 + 0.64 * Math.exp(-Math.pow((born - 0.17) / 0.24, 2));
     const pulse = 0.92 + 0.08 * Math.sin(time * 2.2);
     const l = lctx;
     l.save();
@@ -1113,10 +1260,11 @@
     const [u, v, size] = f.spot;
     const narrow = clamp(1 - m.w / m.h, 0, 0.6);
     f.x = m.w * Math.max(u, 0.71 + narrow * 0.1);
+    if (m.portrait > 0.4 && f.left) f.x = m.w - f.x;
     f.y = m.h * (v - 0.08 * narrow);
     f.radius = Math.min(
       Math.min(m.h, m.w) * 0.142 * size,
-      (m.w * 0.97 - f.x) * 0.92, (f.x - m.cx) * 0.66, f.y * 0.92
+      (Math.min(f.x, m.w - f.x) - m.w * 0.03) * 0.92, Math.abs(f.x - m.cx) * 0.66, f.y * 0.92
     );
     f.metrics = m;
   }
@@ -1124,7 +1272,7 @@
   function spawnFirework(spot, index, start) {
     const rand = mulberry32(9000 + index * 131);
     const chrys = index % 2 === 1;
-    const tint = oklabToRgb(...jewelLab(glazeTurn(start * SPIN)));
+    const tint = oklabToRgb(...waveColor(start, 0.5, 0));
     const palette = [[255, 247, 223], [255, 221, 164], [247, 181, 112]].map((rgb) => {
       const color = rgb.map((c, i) => Math.round(c * 0.86 + tint[i] * 0.14));
       return `rgb(${color.join(',')})`;
@@ -1154,7 +1302,7 @@
     for (let i = 0; i < (chrys ? 32 : 58); i += 1) {
       spark(rand() * TAU, 0.66 * Math.sqrt(rand()), 0);
     }
-    const flower = { spot, start, age: 0, particles };
+    const flower = { spot, start, age: 0, particles, left: index % 2 === 1, reflection: palette[1] };
     placeFirework(flower);
     fireworks.push(flower);
   }
@@ -1168,7 +1316,7 @@
 
   function updateFireworks() {
     if (reduced) return;
-    while (state.time >= nextFirework) {
+    while (state.time + ROCKET_TIME >= nextFirework) {
       const i = state.fireworkIndex++;
       spawnFirework(FIREWORK_SPOTS[i % FIREWORK_SPOTS.length], i, nextFirework);
       nextFirework += FIREWORK_GAPS[i % FIREWORK_GAPS.length];
@@ -1181,6 +1329,21 @@
     }
   }
 
+  function drawRocket(f, scale) {
+    const elapsed = ROCKET_TIME + f.age;
+    // 发射点藏在远岸后，越接近顶点越慢，最后停留约 0.1 秒。
+    for (let i = 34; i >= 0; i--) {
+      const t = elapsed - i * 0.012;
+      if (t < 0) continue;
+      const k = Math.max(0, 1 - t / (ROCKET_TIME - 0.1));
+      const x = f.x - k * f.radius * 0.27 + Math.sin(i * 4.17) * i * scale * 0.15;
+      const y = f.y + (m.horizon - f.y) * k * k + i * scale * 0.42;
+      const size = (i === 0 ? 19 : 5.5) * scale;
+      ctx.globalAlpha = (1 - i / 34) ** 2 * (i === 0 ? 1 : 0.59);
+      ctx.drawImage(glowGold, x - size / 2, y - size / 2, size, size);
+    }
+  }
+
   function drawFireworks() {
     if (!fireworks.length) return;
     ctx.save();
@@ -1190,6 +1353,10 @@
     for (const f of fireworks) {
       if (f.metrics !== m) placeFirework(f);
       const scale = clamp(f.radius / 90, 0.86, 1.35);
+      if (f.age < 0) {
+        drawRocket(f, scale);
+        continue;
+      }
       const light = 1 - smoothstep(0, 1.25, f.age);
       if (light > 0) {
         const size = f.radius * (0.24 + f.age * 0.48);
@@ -1206,6 +1373,12 @@
         sparkPosition(f, p, f.age, p);
         const fade = smoothstep(0, 0.71, p.life / p.maxLife);
         const twinkle = 0.72 + 0.28 * Math.sin(f.age * 13 + p.phase);
+        if (p.trail && f.age > 0.85) {
+          const glint = Math.max(0, Math.cos(f.age * 18 + p.phase)) ** 8;
+          ctx.globalAlpha = glint * fade * 0.8;
+          const w = 12 * scale;
+          ctx.drawImage(glowGold, p.x - w / 2, p.y - w / 2, w, w);
+        }
         const size = p.width * scale;
         if (p.trail) {
           const length = Math.min(f.age * 0.9, p.trail);
@@ -1248,9 +1421,9 @@
     bctxB.drawImage(bloomA, 0, 0, bloomB.width, bloomB.height);
 
     ctx.imageSmoothingEnabled = true;
-    ctx.globalAlpha = 0.5;
-    ctx.drawImage(bloomA, m.inset, 0, m.strip, m.h);
     ctx.globalAlpha = 0.42;
+    ctx.drawImage(bloomA, m.inset, 0, m.strip, m.h);
+    ctx.globalAlpha = 0.36;
     ctx.drawImage(bloomB, m.inset, 0, m.strip, m.h);
     ctx.restore();
   }
@@ -1278,12 +1451,26 @@
       ctx.drawImage(bloomA, 0, sy * ratio, bloomA.width, 1,
         m.inset + dx, dy, m.strip, dh * (1 - t * 0.6));
     }
+    ctx.translate(m.pan, m.treeBaseY - m.baseY);
     drawRipples(lake.warm, lake.gold, time, reveal);
+    drawRipples(lake.warm, glazeFrame.tint, time, reveal * 0.54);
+    const star = reduced ? 1 : smoothstep(T.starAt + 0.35, T.starAt + 0.95, time);
+    if (star > 0) {
+      for (let i = 0; i < 21; i++) {
+        const t = i / 21;
+        const wave = Math.sin(time * 1.55 + i * 5.4);
+        const width = m.treeUnit * (0.026 + 0.067 * t) * (1 + wave * 0.62);
+        const x = m.w / 2 + Math.sin(i * 4.8 + wave) * width * 0.44;
+        ctx.globalAlpha = star * (0.24 + wave * 0.16) * (1 - t) ** 2;
+        ctx.drawImage(lake.gold, x - width / 2, contactY + reflectionH * t, width, 2 + t);
+      }
+    }
     ctx.restore();
   }
 
   function draw(time) {
     if (!m) return;
+    moveCamera(time);
     updateCodeScroll(time);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     lctx.setTransform(dpr, 0, 0, dpr, -m.inset * dpr, 0);
@@ -1291,14 +1478,30 @@
 
     drawSky(time);
     drawFireworks();
-    drawForest();
+    drawForest(time);
+    const flash = starLight(time - 0.16);
+    if (flash) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = flash * 0.31;
+      ctx.drawImage(glowGold, m.cx - m.treeUnit, m.horizon - 0.79 * m.treeHeight,
+        2 * m.treeUnit, 1.25 * m.treeHeight);
+      ctx.restore();
+    }
     drawWater(time);
-    drawBaseGlow(time, reduced ? 1 : smoothstep(4.4, 7.0, time));
+    drawRipple(time);
+    drawBaseGlow(time, reduced ? 1 : smoothstep(3.5, 7.0, time) + starLight(time - 0.48) * 1.15);
 
     drawTreeHaze(time);
     drawTree(time);
     drawGarland(time);
     drawTracer(time);
+    if (!reduced && time > T.starAt - 0.36 && time < T.starAt + 0.23) {
+      const dim = smoothstep(T.starAt - 0.36, T.starAt, time) * (1 - smoothstep(T.starAt, T.starAt + 0.23, time));
+      ctx.fillStyle = `rgba(0,4,12,${dim * 0.32})`;
+      ctx.fillRect(0, 0, m.w, m.h);
+    }
+    drawStarWave(time);
     drawStar(time);
     composite();
     drawTreeReflection(time);
@@ -1309,7 +1512,7 @@
   // ── 左侧代码层 ──
   // 从实际绘制函数取片段，让左栏跟着场景代码一起更新。
   const CODE_LINES = [
-    tracer, climbProgress, leadHeight, strandPoint, garlandShow, starPath,
+    tracer, climbProgress, waveColor, strandPoint, garlandShow, starPath,
     sparkPosition, draw, drawSnow, drawSky,
   ].map((fn) => fn.toString().replace(/\n  /g, '\n')).join('\n\n').split('\n');
 
@@ -1372,16 +1575,32 @@
     updateGlaze(state.time);
     updateFireworks();
 
-    // 自适应：帧时间过长时降低绘制密度
+    adjustQuality(dt);
+  }
+
+  function adjustQuality(dt) {
+    if (dt <= 0) return;
     quality.acc += dt;
     quality.frames += 1;
-    if (quality.frames >= 45) {
-      const avg = quality.acc / quality.frames;
-      if (avg > 0.024 && quality.stride < 3) quality.stride += 1;
-      else if (avg < 0.0135 && quality.stride > 1) quality.stride -= 1;
-      quality.acc = 0;
-      quality.frames = 0;
+    if (quality.acc < 1) return;
+    // 按秒采样，快速降档、连续三秒流畅才恢复。高刷设备目标上限为 60fps。
+    const avg = quality.acc / quality.frames;
+    quality.interval = Math.min(quality.interval, Math.max(1 / 144, avg));
+    const budget = Math.max(1 / 60, 1.08 * quality.interval);
+    if (avg > budget * 1.38) {
+      quality.stride = Math.min(3, quality.stride + 1);
+      quality.stable = 0;
+    } else if (avg < budget * 1.12 && quality.stride > 1) {
+      quality.stable += 1;
+      if (quality.stable >= 3) {
+        quality.stride -= 1;
+        quality.stable = 0;
+      }
+    } else {
+      quality.stable = 0;
     }
+    quality.acc = 0;
+    quality.frames = 0;
   }
 
   function frame(now) {

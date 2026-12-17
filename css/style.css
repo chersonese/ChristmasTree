@@ -165,13 +165,17 @@ canvas {
 }
 
 @media (max-aspect-ratio: 1/1) {
-  .code-panel { width: 30vw; }
+  .code-panel { width: 24vw; opacity: 0.68; animation: none; }
   .merry { width: min(56vw, 48vh); }
 }
 
 @media (max-width: 620px), (max-height: 520px) and (pointer: coarse) {
   .code-panel { display: none; }
   .merry { width: min(78vw, 60vh); }
+}
+
+@media (max-height: 520px) and (min-aspect-ratio: 31/20) {
+  .merry { top: 88%; width: 54vh; }
 }
 
 @media (max-aspect-ratio: 2/3) {
