@@ -70,18 +70,18 @@ function initCards(capture) {
     g.drawImage(scene, 0, 0);
     const shade = g.createLinearGradient(0, h * 0.77, 0, h);
     shade.addColorStop(0, 'transparent');
-    shade.addColorStop(1, 'rgba(0,4,14,.72)');
+    shade.addColorStop(1, 'rgba(10,4,34,.72)');
     g.fillStyle = shade;
     g.fillRect(0, h * 0.77, w, h * 0.23);
     g.textAlign = 'center';
-    g.fillStyle = '#fff0d2';
-    g.shadowColor = '#dfaa54aa';
+    g.fillStyle = '#fff0fb';
+    g.shadowColor = '#e28be6aa';
     g.shadowBlur = unit * 0.016;
     const text = lines();
     g.font = (w > h ? 0.084 : 0.105) * unit + 'px "Pinyon Script", cursive';
     g.fillText('Merry Christmas', w / 2, h * (text.length ? 0.884 : 0.91), w * 0.83);
     g.shadowBlur = 0;
-    g.fillStyle = '#f4dbad';
+    g.fillStyle = '#f8dff4';
     text.forEach((line, i) => {
       const size = unit * (w > h ? 0.026 : 0.033);
       g.font = size + 'px Georgia, serif';

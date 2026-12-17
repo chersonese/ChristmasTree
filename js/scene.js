@@ -28,6 +28,10 @@
   };
   const TRACE_FADE = 5.6;
   const ROCKET_TIME = 1.12;
+  const MANUAL_FUSE = 0.16;
+  // 成树后自下而上的周期性亮度波。
+  const LIFT_PERIOD = 7.4;
+  const LIFT_DURATION = 2.0;
 
   // ── 透视机位 ──
   const VIEW = { yaw: 0.42, pitch: 0.17, focal: 3.2, R: 0.435, centerY: 0.5 };
@@ -38,6 +42,7 @@
   const fireworks = [];
   const input = { x: 0, y: 0, near: false, strength: 0, drag: null, spin: 0, velocity: 0 };
   let paused = false;
+  let replaying = false;
   let wishAt = -Infinity;
   let launchAt = -Infinity;
   let launches = 0;
@@ -147,14 +152,15 @@
   }
 
   // 一轮 21 秒，最后一段由金色平滑回到下一轮的云杉绿。
+  // 一串翡翠、香槟金、蜜桃、玫粉、紫罗兰与冰蓝，最后回到薄荷色接上下一轮。
   const PALETTE = [
-    [39, 147, 98], [230, 183, 92], [222, 125, 56], [199, 70, 101],
-    [156, 178, 229], [57, 164, 153], [234, 182, 92],
+    [36, 196, 160], [255, 208, 120], [255, 150, 122], [252, 104, 186],
+    [160, 136, 255], [96, 198, 255], [92, 232, 212],
   ].map(rgb => rgbToOklab(...rgb));
 
-  const RIBBON_LAB = rgbToOklab(242, 212, 154);
-  const METAL_LAB = rgbToOklab(255, 198, 112);
-  const PEARL_LAB = rgbToOklab(255, 248, 234);
+  const RIBBON_LAB = rgbToOklab(255, 228, 204);
+  const METAL_LAB = rgbToOklab(255, 204, 122);
+  const PEARL_LAB = rgbToOklab(255, 240, 252);
 
   // 每段最后两秒多留给自下而上的换色，段首保留纯色。
   const COLOR_BEATS = [4, 4, 2.5, 3, 4, 3, 5];
@@ -216,7 +222,7 @@
     glazeFrame.front[2] = front[2];
     glazeFrame.rot = rot;
     const ambient = waveColor(time - 0.38, 0.4, VIEW.yaw);
-    glazeFrame.air = labCss(mixLab(rgbToOklab(130, 182, 221), ambient, 0.52));
+    glazeFrame.air = labCss(mixLab(rgbToOklab(172, 146, 255), ambient, 0.52));
     glazeFrame.snow = labCss(mixLab(PEARL_LAB, ambient, 0.3));
     paintTreeGlow(front);
   }
@@ -293,6 +299,28 @@
     VIEW.pitch = 0.17 - 0.035 * push;
   }
 
+  // 成树后的轻摆：底部锚定水面，幅度随高度增加；与雪场共用同一阵风相位。
+  function windGust(t) {
+    return Math.sin(t * 0.23 + 0.6) * 0.6 + Math.sin(t * 0.07 + 1.8) * 0.4;
+  }
+
+  function treeSway(time) {
+    if (reduced) return 0;
+    const on = smoothstep(T.garlandStart, T.garlandEnd + 1.2, time);
+    return on * m.treeUnit * 0.0065 * (Math.sin(time * 0.31 + 0.5) * 0.55 + windGust(time) * 0.55);
+  }
+
+  function liftWave(time) {
+    const age = time - T.garlandEnd - 2.4;
+    if (age < 0) return null;
+    const a = age % LIFT_PERIOD;
+    if (a >= LIFT_DURATION) return null;
+    return {
+      y: -0.08 + 1.18 * (a / LIFT_DURATION),
+      amp: Math.sin(Math.PI * a / LIFT_DURATION),
+    };
+  }
+
   function project(x, y, z) {
     const cy = y - VIEW.centerY;
     const syaw = Math.sin(VIEW.yaw);
@@ -320,10 +348,10 @@
     const r = size / 2;
     const grd = g.createRadialGradient(r, r, 0, r, r, r);
     grd.addColorStop(0, 'rgba(255,255,255,1)');
-    grd.addColorStop(0.1, 'rgba(240,248,255,0.9)');
-    grd.addColorStop(0.3, 'rgba(170,210,255,0.3)');
-    grd.addColorStop(0.62, 'rgba(140,190,255,0.08)');
-    grd.addColorStop(1, 'rgba(140,190,255,0)');
+    grd.addColorStop(0.1, 'rgba(244,238,255,0.9)');
+    grd.addColorStop(0.3, 'rgba(198,172,255,0.32)');
+    grd.addColorStop(0.62, 'rgba(168,148,255,0.08)');
+    grd.addColorStop(1, 'rgba(168,148,255,0)');
     g.fillStyle = grd;
     g.fillRect(0, 0, size, size);
     return c;
@@ -337,9 +365,9 @@
     const r = size / 2;
     const grd = g.createRadialGradient(r, r, 0, r, r, r);
     grd.addColorStop(0, 'rgba(255,255,255,1)');
-    grd.addColorStop(0.14, warm ? 'rgba(255,221,155,0.82)' : 'rgba(255,255,255,0.82)');
-    grd.addColorStop(0.36, warm ? 'rgba(255,184,90,0.24)' : 'rgba(255,255,255,0.24)');
-    grd.addColorStop(0.66, warm ? 'rgba(249,146,54,0.05)' : 'rgba(255,255,255,0.05)');
+    grd.addColorStop(0.14, warm ? 'rgba(255,224,164,0.84)' : 'rgba(255,255,255,0.84)');
+    grd.addColorStop(0.36, warm ? 'rgba(255,180,150,0.26)' : 'rgba(238,228,255,0.24)');
+    grd.addColorStop(0.66, warm ? 'rgba(250,150,205,0.06)' : 'rgba(238,228,255,0.05)');
     grd.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = grd;
     g.fillRect(0, 0, size, size);
@@ -511,12 +539,13 @@
     const g = c.getContext('2d');
     const rand = mulberry32(far ? 845 : 492);
     const beam = g.createLinearGradient(0, 0, 0, 1);
-    beam.addColorStop(0, 'rgba(27,72,124,0)');
-    beam.addColorStop(0.38, 'rgba(19,88,128,0.22)');
-    beam.addColorStop(0.65, far ? 'rgba(21,115,154,0.46)' : 'rgba(16,145,134,0.48)');
-    beam.addColorStop(0.78, far ? 'rgba(28,157,170,0.68)' : 'rgba(38,204,146,0.82)');
-    beam.addColorStop(0.86, 'rgba(8,128,122,0.34)');
-    beam.addColorStop(1, 'rgba(14,90,112,0)');
+    // 远层偏粉紫、近层偏青绿，叠出一多层次的梦幻极光。
+    beam.addColorStop(0, 'rgba(74,48,204,0)');
+    beam.addColorStop(0.34, 'rgba(96,72,232,0.25)');
+    beam.addColorStop(0.6, far ? 'rgba(160,104,255,0.5)' : 'rgba(90,122,252,0.47)');
+    beam.addColorStop(0.76, far ? 'rgba(255,126,228,0.84)' : 'rgba(64,228,208,0.86)');
+    beam.addColorStop(0.86, far ? 'rgba(255,150,236,0.5)' : 'rgba(114,226,255,0.42)');
+    beam.addColorStop(1, far ? 'rgba(122,82,224,0)' : 'rgba(60,142,224,0)');
     g.fillStyle = beam;
     const fold = (x) => Math.exp(-x * x);
     let grain = 0;
@@ -542,10 +571,10 @@
 
   function drawSky(time) {
     const sky = ctx.createLinearGradient(0, 0, 0, m.horizon);
-    sky.addColorStop(0, '#020713');
-    sky.addColorStop(0.53, '#06152a');
-    sky.addColorStop(0.84, '#0b2037');
-    sky.addColorStop(1, '#10293f');
+    sky.addColorStop(0, '#070422');
+    sky.addColorStop(0.46, '#150b40');
+    sky.addColorStop(0.8, '#2b1262');
+    sky.addColorStop(1, '#4c2088');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, m.w, m.horizon + 1);
 
@@ -556,13 +585,13 @@
       const x = s.x * m.w;
       const y = s.y * m.h;
       ctx.globalAlpha = s.alpha * tw;
-      ctx.fillStyle = '#dcebff';
+      ctx.fillStyle = '#ece6ff';
       ctx.beginPath();
       ctx.arc(x, y, s.r, 0, TAU);
       ctx.fill();
       if (s.flare) {
         ctx.globalAlpha = s.alpha * tw * 0.45;
-        ctx.strokeStyle = '#eef5ff';
+        ctx.strokeStyle = '#f6efff';
         ctx.lineWidth = 0.6;
         ctx.beginPath();
         ctx.moveTo(x - 4.5, y);
@@ -584,7 +613,7 @@
       ctx.drawImage(curtains[i], -0.05 * m.w, -0.03 * m.h, 1.1 * m.w, height * m.h);
       ctx.restore();
     }
-    ctx.globalAlpha = 0.077 * gain;
+    ctx.globalAlpha = 0.1 * gain;
     ctx.drawImage(glazeFrame.tint, -0.25 * m.w, -0.18 * m.h, 1.5 * m.w, 0.44 * m.h);
     ctx.restore();
   }
@@ -604,8 +633,8 @@
       ctx.scale(w * 0.52, h * (i === 1 ? 0.16 : 0.087));
       const mist = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
       mist.addColorStop(0, glazeFrame.air);
-      mist.addColorStop(0.46, 'rgba(82,158,191,0.42)');
-      mist.addColorStop(1, 'rgba(53,117,158,0)');
+      mist.addColorStop(0.46, 'rgba(152,128,255,0.46)');
+      mist.addColorStop(1, 'rgba(96,72,200,0)');
       ctx.globalAlpha = (i === 1 ? 0.095 : 0.07) + flash * 0.06;
       ctx.fillStyle = mist;
       ctx.fillRect(-1, -1, 2, 2);
@@ -619,10 +648,10 @@
   function makeLake() {
     const depth = m.h - m.horizon;
     const blue = ctx.createLinearGradient(0, m.horizon, 0, m.h);
-    blue.addColorStop(0, '#10293f');
-    blue.addColorStop(0.14, '#091c30');
-    blue.addColorStop(0.38, '#061829');
-    blue.addColorStop(1, '#020814');
+    blue.addColorStop(0, '#2a1560');
+    blue.addColorStop(0.14, '#1f1150');
+    blue.addColorStop(0.38, '#120b38');
+    blue.addColorStop(1, '#060320');
 
     // 缩小后只采样一次远景。水纹从这张小图取色，不会重复读取已画过的倒影。
     const sky = document.createElement('canvas');
@@ -634,9 +663,9 @@
     gold.width = gold.height = 64;
     const g = gold.getContext('2d');
     const light = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    light.addColorStop(0, '#fff0c5');
-    light.addColorStop(0.38, 'rgba(255,211,137,0.48)');
-    light.addColorStop(1, 'rgba(255,189,90,0)');
+    light.addColorStop(0, '#fff2d4');
+    light.addColorStop(0.38, 'rgba(255,206,158,0.52)');
+    light.addColorStop(1, 'rgba(255,170,206,0)');
     g.fillStyle = light;
     g.fillRect(0, 0, 64, 64);
 
@@ -737,7 +766,7 @@
     ctx.globalCompositeOperation = 'lighter';
     const t = reduced ? 0 : time;
     // 缓慢变化的阵风：整体横向推移 + 每片雪花的摆动差异，营造微风感
-    const gust = Math.sin(t * 0.23 + 0.6) * 0.6 + Math.sin(t * 0.07 + 1.8) * 0.4;
+    const gust = windGust(t);
     for (const f of snow) {
       const y = (f.y + t * f.speed) % 1;
       const push = (t * 0.003 + gust * 0.022) * f.windFactor;
@@ -746,7 +775,7 @@
       const py = y * (m.h + 24) - 12;
       const alpha = f.alpha * (1 - 0.5 * smoothstep(0.75, 0.92, y));
       ctx.fillStyle = Math.abs(px - m.cx) < m.treeUnit * 0.62 && y > 0.23
-        ? glazeFrame.snow : '#e4f3ff';
+        ? glazeFrame.snow : '#f2e9ff';
       if (f.depth === 2) {
         const s = f.r * 5.4;
         ctx.globalAlpha = alpha;
@@ -781,9 +810,9 @@
       ctx.translate(m.cx, m.treeBaseY - m.treeHeight * 0.36);
       ctx.scale(m.treeUnit * 0.45, m.treeHeight * 0.47);
       const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-      shade.addColorStop(0, 'rgba(3,18,28,0.96)');
-      shade.addColorStop(0.48, 'rgba(3,18,28,0.9)');
-      shade.addColorStop(1, 'rgba(3,18,28,0)');
+      shade.addColorStop(0, 'rgba(11,4,36,0.96)');
+      shade.addColorStop(0.48, 'rgba(11,4,36,0.9)');
+      shade.addColorStop(1, 'rgba(11,4,36,0)');
       ctx.globalAlpha = body;
       ctx.fillStyle = shade;
       ctx.fillRect(-1, -1, 2, 2);
@@ -829,11 +858,15 @@
     const hold = reduced ? 0 : smoothstep(T.starAt - 0.4, T.starAt, time)
       * (1 - smoothstep(T.starAt, T.starAt + 0.5, time));
     const wishing = time - wishAt;
+    const wishFlash = reduced ? 0 : Math.exp(-Math.pow((wishing - 0.62) / 0.12, 2));
     const bright = (reduced ? 1 : 0.68 + 0.32 * smoothstep(4.65, 6.65, time))
-      * (1 - 0.35 * smoothstep(0, 0.54, wishing) * (1 - smoothstep(0.54, 1, wishing)));
+      * (1 - 0.35 * smoothstep(0, 0.54, wishing) * (1 - smoothstep(0.54, 1, wishing)))
+      * (1 + 0.16 * wishFlash);
     const waveAge = time - T.starAt;
     const sweep = !reduced && waveAge >= 0 && waveAge < 0.94;
     const waveHeight = 1.14 - 1.32 * waveAge / 0.94;
+    const lift = reduced ? null : liftWave(time);
+    const sway = treeSway(time);
     const sizeScale = Math.sqrt(unit * m.treeHeight) / 550 * Math.sqrt(22000 / P.u.length) * Math.pow(stride, 0.34);
 
     const l = lctx;
@@ -865,6 +898,15 @@
           y += free * 0.065;
           ap *= smoothstep(0, 0.09, drift) * (1 - smoothstep(0.82, 1, drift));
         }
+        if (!reduced) {
+          // 缓慢漂浮：极低频的切向、径向与竖直位移，幅度约 1–3px。
+          const t1 = time * 0.42 + P.ph[i];
+          const wob = Math.sin(t1 * 0.9 + P.sp[i] * 2.1);
+          ang += Math.sin(t1 + y * 3.1) * 0.011 * (0.35 + 0.65 * P.u[i]);
+          rad += wob * 0.0042;
+          y += wob * 0.0020;
+          if (lift) ap *= 1 + 0.16 * lift.amp * (1 - smoothstep(0, 0.12, Math.abs(y - lift.y)));
+        }
 
         const x = Math.cos(ang) * rad;
         const z = Math.sin(ang) * rad;
@@ -876,6 +918,7 @@
         const persp = focal / (focal - z2);
         let sx = cx + x1 * unit * persp;
         let sy = baseY - y1 * persp;
+        if (sway !== 0) sx += sway * y * y;
         if (input.strength > 0.01) {
           const dx = sx - input.x;
           const dy = sy - input.y;
@@ -923,13 +966,14 @@
   }
 
   // ── 螺旋光带 + 金色小球 ──
-  function strandPoint(strand, t, time) {
+  function strandPoint(strand, t, time, swayPx = treeSway(time)) {
     const phase = t * TAU * strand.turns + strand.phase;
     const ang = phase + glazeFrame.rot;
     const u = 0.027 + t * 0.94 + 0.009 * Math.sin(phase * 2) * (1 - t);
     const r = VIEW.R * Math.pow(1 - u, 0.96) * 1.075 + 0.004;
     const p = project(Math.cos(ang) * r, u, Math.sin(ang) * r);
     p.slice = worldSlice(phase);
+    p.sx += swayPx * u * u;
     return p;
   }
 
@@ -955,13 +999,14 @@
     l.save();
     l.globalCompositeOperation = 'lighter';
     l.lineCap = 'round';
+    const sway = treeSway(time);
 
     for (const strand of strands) {
       let prev = null;
       l.lineWidth = Math.max(0.68, strand.width * (m.treeUnit / 520));
       for (let i = 0; i <= 420; i += 1) {
         const t = i / 420;
-        const p = strandPoint(strand, t, time);
+        const p = strandPoint(strand, t, time, sway);
         if (prev) {
           const show = garlandShow(reveal, t);
           if (show > 0) {
@@ -999,7 +1044,7 @@
     for (const b of balls) {
       const show = garlandShow(reveal, b.t);
       if (show <= 0) continue;
-      const p = strandPoint(strands[b.strand], b.t, time);
+      const p = strandPoint(strands[b.strand], b.t, time, sway);
       const flow = runner(strands[b.strand], b.t, time);
       const r = m.treeUnit * 0.0054 * b.size * p.persp * (1 + 0.38 * flow);
       const pulse = 0.86 + 0.14 * Math.sin(time * 2.1 + b.phase);
@@ -1052,7 +1097,7 @@
       l.drawImage(glowGold, p.sx - s / 2, p.sy - s / 2, s, s);
     }
 
-    l.fillStyle = '#ffe1a1';
+    l.fillStyle = '#ffe0fa';
     for (const s of sparkles) {
       if (s.t > progress) continue;
       const age = (progress - s.t) * (T.traceEnd - T.traceStart) + Math.max(0, time - T.traceEnd);
@@ -1131,7 +1176,7 @@
       const age = (time + 0.13 - j * 0.29) / 2.5;
       if (age <= 0 || age >= 1) continue;
       const radius = u * 0.5 * (1 - (1 - age) ** 2);
-      ctx.strokeStyle = '#ffd99a';
+      ctx.strokeStyle = '#ffd0ee';
       ctx.globalAlpha = 0.57 * (1 - age) ** 2;
       ctx.beginPath();
       ctx.ellipse(m.cx, y + age * 4, radius, radius * 0.112, 0, 0, TAU);
@@ -1150,6 +1195,7 @@
     const age = time - T.starAt;
     if (reduced || age < 0 || age > 2) return;
     const p = project(0, STAR_HEIGHT, 0);
+    p.sx += treeSway(time);
     const u = m.treeUnit;
     const f = clamp(age / 0.92, 0, 1);
     ctx.save();
@@ -1157,10 +1203,10 @@
     if (f < 1) {
       const r = u * 0.49 * (1 - (1 - f) ** 2);
       const wave = ctx.createRadialGradient(p.sx, p.sy, 0, p.sx, p.sy, Math.max(1,r));
-      wave.addColorStop(0, 'rgba(255,212,129,.1)');
-      wave.addColorStop(0.55, 'rgba(255,212,129,0)');
-      wave.addColorStop(0.84, 'rgba(255,215,160,.23)');
-      wave.addColorStop(1, 'rgba(255,230,180,0)');
+      wave.addColorStop(0, 'rgba(255,196,236,.12)');
+      wave.addColorStop(0.55, 'rgba(255,196,236,0)');
+      wave.addColorStop(0.84, 'rgba(255,216,178,.26)');
+      wave.addColorStop(1, 'rgba(255,214,236,0)');
       ctx.globalAlpha = (1 - f) ** 2 * 0.64;
       ctx.fillStyle = wave;
       ctx.fillRect(p.sx-r,p.sy-r,2*r,2*r);
@@ -1189,21 +1235,23 @@
     const l = lctx;
     l.save();
     l.globalCompositeOperation = 'lighter';
-    l.translate(p.sx, p.sy);
+    l.translate(p.sx + treeSway(time), p.sy);
 
     const halo = outer * 8.5 * burst;
     l.globalAlpha = alpha * 0.46;
     l.drawImage(glowGold, -halo / 2, -halo / 2, halo, halo);
 
     l.save();
-    l.rotate(-0.05);
+    // 星体极慢自转并轻微摇晃；各道星芒错相呼吸。
+    l.rotate(-0.05 + (reduced ? 0 : born * 0.06 + 0.05 * Math.sin(time * 0.61)));
     for (let i = 0; i < 8; i += 1) {
       l.rotate(Math.PI / 4);
-      const len = (i % 2 === 0 ? outer * 2.9 : outer * 6.3) * burst * pulse;
+      const breathe = reduced ? 1 : 0.84 + 0.16 * Math.sin(time * (1.25 + (i % 4) * 0.22) + i * 1.9);
+      const len = (i % 2 === 0 ? outer * 2.9 : outer * 6.3) * burst * pulse * breathe;
       const ray = l.createLinearGradient(0, 0, len, 0);
-      ray.addColorStop(0, 'rgba(255,252,246,0.95)');
-      ray.addColorStop(0.35, 'rgba(255,224,156,0.36)');
-      ray.addColorStop(1, 'rgba(255,200,120,0)');
+      ray.addColorStop(0, 'rgba(255,251,244,0.95)');
+      ray.addColorStop(0.35, 'rgba(255,214,164,0.42)');
+      ray.addColorStop(1, 'rgba(255,168,224,0)');
       l.strokeStyle = ray;
       l.lineWidth = i % 2 === 0 ? 0.75 : 1;
       l.globalAlpha = alpha * 0.85;
@@ -1215,7 +1263,7 @@
 
     l.restore();
     l.globalAlpha = alpha;
-    l.fillStyle = '#ffd783';
+    l.fillStyle = '#ffe7a6';
     starPath(outer, outer * 0.43);
     l.fill();
     l.restore();
@@ -1254,10 +1302,12 @@
     const rand = mulberry32(9000 + index * 131);
     const chrys = index % 2 === 1;
     const tint = oklabToRgb(...waveColor(start, 0.5, 0));
-    const palette = [[255, 247, 223], [255, 221, 164], [247, 181, 112]].map((rgb) => {
-      const color = rgb.map((c, i) => Math.round(c * 0.86 + tint[i] * 0.14));
+    // 更多取用当前树色，再与珠白、香槟、粉金混合，让烟花跟着整棵树换色。
+    const palette = [[255, 247, 236], [255, 206, 150], [255, 142, 214]].map((rgb) => {
+      const color = rgb.map((c, i) => Math.round(c * 0.74 + tint[i] * 0.26));
       return `rgb(${color.join(',')})`;
     });
+    const glow = tint.map((c) => Math.round(c + (255 - c) * 0.52));
     const particles = [];
     function spark(angle, reach, trail) {
       const life = (chrys ? 2.15 : 1.85) + rand() * 0.85 - (trail ? 0 : rand() * 0.5);
@@ -1284,7 +1334,7 @@
       spark(rand() * TAU, 0.66 * Math.sqrt(rand()), 0);
     }
     const flower = {
-      spot, index, start, manual, age: state.time - start, particles,
+      spot, index, start, manual, age: state.time - start, particles, glow,
       left: index % 2 === 1, reflection: palette[1],
     };
     placeFirework(flower);
@@ -1329,6 +1379,27 @@
     }
   }
 
+  // 手动烟花：点击处先收束成一点亮核与光环，随后原地绽放。
+  function drawFuse(f, scale) {
+    const p = clamp(1 + f.age / MANUAL_FUSE, 0, 1);
+    const e = p * p;
+    const r = f.radius;
+    const halo = r * (0.14 + 0.24 * e) * scale;
+    ctx.globalAlpha = 0.38 + 0.52 * e;
+    ctx.drawImage(glowGold, f.x - halo / 2, f.y - halo / 2, halo, halo);
+    const core = Math.max(5, (4 + 9 * e) * scale);
+    ctx.globalAlpha = 0.9;
+    ctx.drawImage(glowWhite, f.x - core / 2, f.y - core / 2, core, core);
+    if (p < 0.98) {
+      ctx.globalAlpha = 0.42 * (1 - e);
+      ctx.strokeStyle = '#ffdff7';
+      ctx.lineWidth = 1.15 * scale;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, r * (0.04 + 0.34 * e), 0, TAU);
+      ctx.stroke();
+    }
+  }
+
   function drawFireworks() {
     if (!fireworks.length) return;
     ctx.save();
@@ -1339,16 +1410,17 @@
       if (f.metrics !== m) placeFirework(f);
       const scale = clamp(f.radius / 90, 0.86, 1.35);
       if (f.age < 0) {
-        drawRocket(f, scale);
+        if (f.manual) drawFuse(f, scale);
+        else drawRocket(f, scale);
         continue;
       }
       const light = 1 - smoothstep(0, 1.25, f.age);
       if (light > 0) {
         const size = f.radius * (0.24 + f.age * 0.48);
         const haze = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, size);
-        haze.addColorStop(0, 'rgba(255,224,171,0.62)');
-        haze.addColorStop(0.35, 'rgba(252,172,100,0.21)');
-        haze.addColorStop(1, 'rgba(249,157,90,0)');
+        haze.addColorStop(0, `rgba(${f.glow[0]},${f.glow[1]},${f.glow[2]},0.56)`);
+        haze.addColorStop(0.35, `rgba(${f.glow[0]},${f.glow[1]},${f.glow[2]},0.2)`);
+        haze.addColorStop(1, `rgba(${f.glow[0]},${f.glow[1]},${f.glow[2]},0)`);
         ctx.globalAlpha = light;
         ctx.fillStyle = haze;
         ctx.fillRect(f.x - size, f.y - size, size * 2, size * 2);
@@ -1371,7 +1443,7 @@
           sparkPosition(f, p, f.age - length * 0.5, mid);
           // 让二次曲线经过真实轨迹的中点，尤其保留火星到达最高点时的转折。
           const grad = ctx.createLinearGradient(tail.x, tail.y, p.x, p.y);
-          grad.addColorStop(0, 'rgba(229,150,83,0)');
+          grad.addColorStop(0, 'rgba(255,168,222,0)');
           grad.addColorStop(1, p.color);
           ctx.strokeStyle = grad;
           ctx.globalAlpha = 0.86 * fade;
@@ -1483,7 +1555,7 @@
     drawTracer(time);
     if (!reduced && time > T.starAt - 0.36 && time < T.starAt + 0.23) {
       const dim = smoothstep(T.starAt - 0.36, T.starAt, time) * (1 - smoothstep(T.starAt, T.starAt + 0.23, time));
-      ctx.fillStyle = `rgba(0,4,12,${dim * 0.32})`;
+      ctx.fillStyle = `rgba(10,4,34,${dim * 0.32})`;
       ctx.fillRect(0, 0, m.w, m.h);
     }
     drawStarWave(time);
@@ -1493,6 +1565,13 @@
     drawTreeReflection(time);
     if (!snapshot) updateText(time);
     drawSnow(time);
+    // 开场由夜色淡入；重播时的切断由幕布遮住。
+    if (!reduced && !snapshot && time < 0.45) {
+      ctx.save();
+      ctx.fillStyle = `rgba(8,3,26,${(1 - smoothstep(0, 0.45, time)).toFixed(3)})`;
+      ctx.fillRect(0, 0, m.w, m.h);
+      ctx.restore();
+    }
   }
 
   // ── 左侧代码层 ──
@@ -1566,6 +1645,7 @@
   function drawWish(age) {
     if (age < 0 || age > 3.2) return;
     const star = project(0, STAR_HEIGHT, 0);
+    star.sx += treeSway(state.time);
     const u = m.treeUnit;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -1590,7 +1670,7 @@
       const y = m.h * (0.015 + t * t * 0.21);
       const trail = ctx.createLinearGradient(x - u * 0.32, y - u * 0.1, x, y);
       trail.addColorStop(0, 'transparent');
-      trail.addColorStop(1, '#fff0cb');
+      trail.addColorStop(1, '#ffe6fa');
       ctx.globalAlpha = Math.sin(t * Math.PI);
       ctx.strokeStyle = trail;
       ctx.lineWidth = 1.4;
@@ -1721,7 +1801,7 @@
     syncSound();
   }
 
-  function replay() {
+  function resetScene() {
     state.time = state.fireworkIndex = launches = 0;
     wishAt = launchAt = -Infinity;
     input.spin = input.velocity = input.strength = 0;
@@ -1737,9 +1817,28 @@
     setPaused(false);
   }
 
+  function replay() {
+    if (replaying) return;
+    const curtain = document.getElementById('curtain');
+    if (reduced || !curtain) {
+      resetScene();
+      return;
+    }
+    replaying = true;
+    curtain.classList.add('on');
+    setTimeout(() => {
+      resetScene();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        curtain.classList.remove('on');
+        replaying = false;
+      }));
+    }, 280);
+  }
+
   function activateScene(x, y) {
-    if (paused) return;
+    if (paused || replaying) return;
     const star = project(0, STAR_HEIGHT, 0);
+    star.sx += treeSway(state.time);
     if ((reduced || state.time >= T.starAt) && Math.hypot(star.sx - x, star.sy - y) < Math.max(32, m.treeUnit * 0.08)) {
       if (state.time - wishAt < 5) return;
       wishAt = state.time;
@@ -1747,7 +1846,7 @@
     } else if (y < m.horizon && state.time - launchAt > 0.48) {
       launchAt = state.time;
       spawnFirework([x / m.w, y / m.h, 0.76 + (launches % 3) * 0.12],
-        5000 + launches++, state.time + ROCKET_TIME, true);
+        5000 + launches++, state.time + MANUAL_FUSE, true);
     }
   }
 

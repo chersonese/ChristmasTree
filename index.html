@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#040b16" />
+    <meta name="theme-color" content="#0b0626" />
     <meta name="description" content="用代码生成的粒子圣诞树、极光雪夜与烟花" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
@@ -35,9 +35,9 @@
     <svg class="merry" id="merry" viewBox="0 0 680 190" aria-hidden="true">
       <defs>
         <linearGradient id="ivory" x2="0.2" y2="1">
-          <stop stop-color="#fff8ea"/>
-          <stop offset=".63" stop-color="#f6eddc"/>
-          <stop offset="1" stop-color="#f2d49a"/>
+          <stop stop-color="#fffaf3"/>
+          <stop offset=".58" stop-color="#ffe9d4"/>
+          <stop offset="1" stop-color="#f6bfdf"/>
         </linearGradient>
         <!-- 按 Pinyon Script 连笔走向描出遮罩，字形仍由完整的一行文字渲染。 -->
         <mask id="scriptMask" maskUnits="userSpaceOnUse" x="0" y="0" width="680" height="150">
@@ -81,6 +81,7 @@
       </g>
     </svg>
     <div class="vignette" aria-hidden="true"></div>
+    <div class="curtain" id="curtain" aria-hidden="true"></div>
 
     <audio id="score" loop preload="none" src="audio/silver-boughs.m4a"></audio>
     <div class="player" id="player" role="group" aria-label="场景控制">
